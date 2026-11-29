@@ -525,13 +525,13 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
                                 <div className="relative min-w-[82px]">
                                   <input
                                     type="number"
+                                    inputMode="decimal"
                                     step="0.1"
                                     min="0"
                                     aria-label={`Incremento para ${item.nombreProducto}`}
-                                    value={item.porcentajeIncremento}
+                                    value={item.porcentajeIncremento || ''}
                                     onFocus={e => e.target.select()}
                                     onChange={e => actualizarIncrementoItem(item.productoId, e.target.value)}
-                                    placeholder="0"
                                     className="w-full bg-fondo-principal border border-acento-aviso/40 rounded-md pl-2 pr-6 py-1.5 text-sm font-cifras font-bold text-texto-primario focus:outline-none focus:border-acento-aviso text-right"
                                   />
                                   <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-acento-aviso pointer-events-none">%</span>
