@@ -3,7 +3,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Smartphone, PackageOpen, CircleDollarSign, ArrowRight, Sun, Moon, Receipt, ReceiptText, Ban, Eye, TrendingUp, Wallet } from 'lucide-react';
 import { useTienda } from '@/context/TiendaContext';
-import { obtenerTotalVenta, obtenerCantidadTotal, obtenerResumenProductos, obtenerGananciaVenta, Venta } from '@/types';
+import { obtenerTotalVentaCobrada, obtenerCantidadTotal, obtenerResumenProductos, obtenerGananciaVentaConIncremento, Venta } from '@/types';
 import { useTheme } from '@/components/providers/ThemeProvider';
 import NuevaVentaModal from '@/components/finanzas/NuevaVentaModal';
 import NuevoGastoModal from '@/components/finanzas/NuevoGastoModal';
@@ -43,10 +43,10 @@ export default function DashboardPage() {
     hoy.setHours(0, 0, 0, 0);
 
     const ventasHoy = ventas.filter(v => new Date(v.fecha) >= hoy && !v.anulada);
-    const ingresosHoy = ventasHoy.reduce((acc, v) => acc + obtenerTotalVenta(v), 0);
+    const ingresosHoy = ventasHoy.reduce((acc, v) => acc + obtenerTotalVentaCobrada(v), 0);
     const equiposHoy = ventasHoy.reduce((acc, v) => acc + obtenerCantidadTotal(v), 0);
     const transaccionesHoy = ventasHoy.length;
-    const gananciaHoy = ventasHoy.reduce((acc, v) => acc + obtenerGananciaVenta(v), 0);
+    const gananciaHoy = ventasHoy.reduce((acc, v) => acc + obtenerGananciaVentaConIncremento(v), 0);
     
     const alertasStock = productos.filter(p => p.stockActual <= p.stockMinimo).length;
 
@@ -263,7 +263,7 @@ export default function DashboardPage() {
                   <div className="flex items-center gap-2 shrink-0">
                     <div className="text-right mr-1">
                       <p className="text-[10px] text-texto-secundario uppercase tracking-wider mb-0.5">{obtenerCantidadTotal(venta)} und.</p>
-                      <p className={`font-cifras font-bold text-sm sm:text-base ${venta.anulada ? 'text-texto-secundario line-through' : 'text-exito'}`}>${obtenerTotalVenta(venta).toFixed(2)}</p>
+                      <p className={`font-cifras font-bold text-sm sm:text-base ${venta.anulada ? 'text-texto-secundario line-through' : 'text-exito'}`}>${obtenerTotalVentaCobrada(venta).toFixed(2)}</p>
                     </div>
                     <button
                       onClick={() => { setSelectedVentaDetalle(venta); setModalDetalleOpen(true); }}
@@ -328,7 +328,7 @@ export default function DashboardPage() {
                           {obtenerCantidadTotal(venta)}
                         </td>
                         <td className={`p-4 text-sm font-cifras font-bold text-right ${venta.anulada ? 'text-texto-secundario line-through' : 'text-exito'}`}>
-                          ${obtenerTotalVenta(venta).toFixed(2)}
+                          ${obtenerTotalVentaCobrada(venta).toFixed(2)}
                         </td>
                         <td className="p-4 text-center">
                           <div className="flex items-center justify-center gap-2">

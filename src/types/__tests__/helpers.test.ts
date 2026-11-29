@@ -3,7 +3,10 @@ import {
   esVentaMultiProducto,
   obtenerTotalVenta,
   obtenerTotalVentaParaCaja,
+  obtenerTotalVentaCobrada,
+  obtenerIncrementoVenta,
   obtenerGananciaVenta,
+  obtenerGananciaVentaConIncremento,
   obtenerCantidadTotal,
   obtenerResumenProductos,
   esMetodoBs,
@@ -130,5 +133,35 @@ describe('incremento por pago en Bs', () => {
 
     const sinTotalConIncremento = { ...ventaConIncremento, totalConIncremento: undefined };
     expect(obtenerTotalVentaParaCaja(sinTotalConIncremento)).toBe(18);
+  });
+
+  it('obtenerIncrementoVenta y obtenerGananciaVentaConIncremento integran el recargo en Bs', () => {
+    const ventaConIncremento: Venta = {
+      id: 'bs1',
+      fecha: '2026-11-29T12:00:00',
+      metodoPago: 'Punto',
+      items: [
+        { productoId: 'p1', nombreProducto: 'Producto A', cantidadVendida: 1, precioVentaFinal: 10, gananciaNeta: 4, porcentajeIncremento: 30, precioConIncremento: 13 },
+        { productoId: 'p2', nombreProducto: 'Producto B', cantidadVendida: 1, precioVentaFinal: 5, gananciaNeta: 2, porcentajeIncremento: 0 },
+      ],
+      totalUSD: 15,
+      totalConIncremento: 18,
+      productoId: 'p1',
+      nombreProducto: 'Producto A',
+      cantidadVendida: 1,
+      precioVentaFinal: 10,
+      gananciaNeta: 4,
+    };
+
+    expect(obtenerTotalVenta(ventaConIncremento)).toBe(15);
+    expect(obtenerTotalVentaCobrada(ventaConIncremento)).toBe(18);
+    expect(obtenerIncrementoVenta(ventaConIncremento)).toBe(3);
+    expect(obtenerGananciaVenta(ventaConIncremento)).toBe(6);
+    expect(obtenerGananciaVentaConIncremento(ventaConIncremento)).toBe(9);
+  });
+
+  it('devuelve cero de incremento cuando la venta no tiene recargo en Bs', () => {
+    expect(obtenerIncrementoVenta(ventaLegacy)).toBe(0);
+    expect(obtenerGananciaVentaConIncremento(ventaLegacy)).toBe(obtenerGananciaVenta(ventaLegacy));
   });
 });

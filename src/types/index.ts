@@ -103,11 +103,26 @@ export const obtenerTotalVentaParaCaja = (v: Venta): number => {
   return obtenerTotalVenta(v);
 };
 
-/** Obtiene la ganancia neta unificada */
+/** Obtiene la ganancia neta unificada (sobre el precio base) */
 export const obtenerGananciaVenta = (v: Venta): number =>
   esVentaMultiProducto(v)
     ? (v.gananciaNetaTotal ?? v.items!.reduce((acc, i) => acc + i.gananciaNeta, 0))
     : (v.gananciaNeta || 0);
+
+/** Obtiene el total realmente cobrado (base + incremento por pago en Bs) */
+export const obtenerTotalVentaCobrada = (v: Venta): number =>
+  obtenerTotalVentaParaCaja(v);
+
+/** Obtiene el monto del incremento por pago en Bs (0 si no aplica) */
+export const obtenerIncrementoVenta = (v: Venta): number => {
+  const diferencia =
+    Math.round((obtenerTotalVentaCobrada(v) - obtenerTotalVenta(v)) * 100) / 100;
+  return diferencia > 0 ? diferencia : 0;
+};
+
+/** Obtiene la ganancia neta incluyendo el incremento por pago en Bs */
+export const obtenerGananciaVentaConIncremento = (v: Venta): number =>
+  Math.round((obtenerGananciaVenta(v) + obtenerIncrementoVenta(v)) * 100) / 100;
 
 /** Obtiene la cantidad total de unidades vendidas */
 export const obtenerCantidadTotal = (v: Venta): number =>

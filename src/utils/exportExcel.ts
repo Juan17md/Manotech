@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { Producto, Venta, GastoOperativo, CierreCaja, esVentaMultiProducto } from '@/types';
+import { Producto, Venta, GastoOperativo, CierreCaja, esVentaMultiProducto, obtenerTotalVentaCobrada, obtenerIncrementoVenta, obtenerGananciaVentaConIncremento } from '@/types';
 import { obtenerDescripcionGasto } from '@/utils/gastos';
 import { METODOS_PAGO } from '@/utils/caja';
 
@@ -234,6 +234,7 @@ export const exportarVentasExcel = async (
     { header: 'Producto Vendido', key: 'producto', width: 30 },
     { header: 'Cantidad', key: 'cantidad', width: 12 },
     { header: 'Precio Unitario ($)', key: 'precioUnitario', width: 18 },
+    { header: 'Incremento Bs ($)', key: 'incremento', width: 18 },
     { header: 'Total Venta ($)', key: 'totalUSD', width: 18 },
     { header: 'Total Venta (Bs)', key: 'totalBS', width: 20 },
     { header: 'Ganancia Neta ($)', key: 'gananciaNeta', width: 18 },
@@ -246,6 +247,7 @@ export const exportarVentasExcel = async (
   let totalUnidades = 0;
   let totalUSDVendido = 0;
   let totalBSVendido = 0;
+  let totalIncrementoBs = 0;
   let totalGananciaNeta = 0;
 
   ventas.forEach((v) => {
@@ -256,7 +258,8 @@ export const exportarVentasExcel = async (
       cantidad: number,
       precioUnitario: number,
       totalUSD: number,
-      gananciaNeta: number
+      gananciaNeta: number,
+      incremento: number
     ) => {
       const totalBS = totalUSD * tasa;
 
@@ -264,6 +267,7 @@ export const exportarVentasExcel = async (
         totalUnidades += cantidad;
         totalUSDVendido += totalUSD;
         totalBSVendido += totalBS;
+        totalIncrementoBs += incremento;
         totalGananciaNeta += gananciaNeta;
       }
 
@@ -274,6 +278,7 @@ export const exportarVentasExcel = async (
         producto: nombreProducto,
         cantidad: cantidad,
         precioUnitario: precioUnitario,
+        incremento: incremento,
         totalUSD: totalUSD,
         totalBS: totalBS,
         gananciaNeta: gananciaNeta,
@@ -282,6 +287,7 @@ export const exportarVentasExcel = async (
       });
 
       row.getCell('precioUnitario').numFmt = '"$"#,##0.00';
+      row.getCell('incremento').numFmt = '"$"#,##0.00';
       row.getCell('totalUSD').numFmt = '"$"#,##0.00';
       row.getCell('totalBS').numFmt = '"Bs. "#,##0.00';
       row.getCell('gananciaNeta').numFmt = '"$"#,##0.00';
@@ -302,23 +308,29 @@ export const exportarVentasExcel = async (
 
     if (esVentaMultiProducto(v)) {
       v.items!.forEach((item) => {
+        const precioUnitario = item.precioConIncremento ?? item.precioVentaFinal;
+        const totalItem = Math.round(precioUnitario * item.cantidadVendida * 100) / 100;
+        const incrementoItem = Math.round((precioUnitario - item.precioVentaFinal) * item.cantidadVendida * 100) / 100;
+        const gananciaItem = Math.round((item.gananciaNeta + incrementoItem) * 100) / 100;
         procesarFila(
           item.nombreProducto,
           item.cantidadVendida,
-          item.precioVentaFinal,
-          item.precioVentaFinal * item.cantidadVendida,
-          item.gananciaNeta
+          precioUnitario,
+          totalItem,
+          gananciaItem,
+          incrementoItem
         );
       });
     } else {
       const cantidad = v.cantidadVendida || 1;
-      const precio = v.precioVentaFinal || 0;
+      const totalCobrado = obtenerTotalVentaCobrada(v);
       procesarFila(
         v.nombreProducto,
         cantidad,
-        precio,
-        precio * cantidad,
-        v.gananciaNeta || 0
+        totalCobrado / cantidad,
+        totalCobrado,
+        obtenerGananciaVentaConIncremento(v),
+        obtenerIncrementoVenta(v)
       );
     }
   });
@@ -333,6 +345,7 @@ export const exportarVentasExcel = async (
     producto: '',
     cantidad: totalUnidades,
     precioUnitario: '',
+    incremento: totalIncrementoBs,
     totalUSD: totalUSDVendido,
     totalBS: totalBSVendido,
     gananciaNeta: totalGananciaNeta,
@@ -340,6 +353,7 @@ export const exportarVentasExcel = async (
     estado: '',
   });
 
+  totalRow.getCell('incremento').numFmt = '"$"#,##0.00';
   totalRow.getCell('totalUSD').numFmt = '"$"#,##0.00';
   totalRow.getCell('totalBS').numFmt = '"Bs. "#,##0.00';
   totalRow.getCell('gananciaNeta').numFmt = '"$"#,##0.00';
@@ -445,11 +459,9 @@ export const exportarReporteFinancieroExcel = async (
   const wsResumen = workbook.addWorksheet('Resumen de Balance');
 
   const ventasValidas = ventasSemana.filter((v) => !v.anulada);
-  const ingresosBrutos = ventasValidas.reduce(
-    (acc, v) => acc + (v.precioVentaFinal || 0) * (v.cantidadVendida || 1),
-    0
-  );
-  const gananciaOperativa = ventasValidas.reduce((acc, v) => acc + (v.gananciaNeta || 0), 0);
+  const ingresosBrutos = ventasValidas.reduce((acc, v) => acc + obtenerTotalVentaCobrada(v), 0);
+  const incrementoBsTotal = ventasValidas.reduce((acc, v) => acc + obtenerIncrementoVenta(v), 0);
+  const gananciaOperativa = ventasValidas.reduce((acc, v) => acc + obtenerGananciaVentaConIncremento(v), 0);
   const totalGastos = gastosSemana.reduce((acc, g) => acc + (g.monto || 0), 0);
   const balanceNeto = gananciaOperativa - totalGastos;
 
@@ -464,6 +476,7 @@ export const exportarReporteFinancieroExcel = async (
   const metricas = [
     { metrica: `Período Evaluado`, montoUSD: semanaTexto, montoBS: `Tasa BCV: Bs. ${tasa.toFixed(2)}` },
     { metrica: 'Ingresos Brutos por Ventas', montoUSD: ingresosBrutos, montoBS: ingresosBrutos * tasa },
+    { metrica: 'Incremento por Pago en Bs (incluido)', montoUSD: incrementoBsTotal, montoBS: incrementoBsTotal * tasa },
     { metrica: 'Ganancia Operativa Neta (Ventas)', montoUSD: gananciaOperativa, montoBS: gananciaOperativa * tasa },
     { metrica: 'Gastos Operativos Totales', montoUSD: totalGastos, montoBS: totalGastos * tasa },
     { metrica: 'BALANCE FINAL NETO', montoUSD: balanceNeto, montoBS: balanceNeto * tasa },
@@ -482,7 +495,7 @@ export const exportarReporteFinancieroExcel = async (
   aplicarEstilosFilas(wsResumen);
 
   // Destacar Fila de Balance Final
-  const balanceRow = wsResumen.getRow(6);
+  const balanceRow = wsResumen.getRow(7);
   aplicarFilaTotales(balanceRow);
 
   // ----------------------------------------------------
@@ -496,6 +509,7 @@ export const exportarReporteFinancieroExcel = async (
     { header: 'Producto', key: 'producto', width: 34 },
     { header: 'Cant.', key: 'cantidad', width: 12 },
     { header: 'Precio ($)', key: 'precio', width: 18 },
+    { header: 'Incremento ($)', key: 'incremento', width: 18 },
     { header: 'Total ($)', key: 'totalUSD', width: 18 },
     { header: 'Ganancia ($)', key: 'ganancia', width: 18 },
     { header: 'Método Pago', key: 'metodo', width: 18 },
@@ -505,36 +519,43 @@ export const exportarReporteFinancieroExcel = async (
   ventasValidas.forEach((v) => {
     if (esVentaMultiProducto(v)) {
       v.items!.forEach((item) => {
-        const totalUSD = item.precioVentaFinal * item.cantidadVendida;
+        const precioUnitario = item.precioConIncremento ?? item.precioVentaFinal;
+        const totalUSD = Math.round(precioUnitario * item.cantidadVendida * 100) / 100;
+        const incremento = Math.round((precioUnitario - item.precioVentaFinal) * item.cantidadVendida * 100) / 100;
         const r = wsVentas.addRow({
           id: v.id ? `#${v.id.slice(-6).toUpperCase()}` : 'N/A',
           fecha: formatearFechaExcel(v.fecha),
           cliente: v.nombreCliente || 'Cliente General',
           producto: item.nombreProducto,
           cantidad: item.cantidadVendida,
-          precio: item.precioVentaFinal,
+          precio: precioUnitario,
+          incremento: incremento,
           totalUSD: totalUSD,
-          ganancia: item.gananciaNeta,
+          ganancia: Math.round((item.gananciaNeta + incremento) * 100) / 100,
           metodo: v.metodoPago,
         });
         r.getCell('precio').numFmt = '"$"#,##0.00';
+        r.getCell('incremento').numFmt = '"$"#,##0.00';
         r.getCell('totalUSD').numFmt = '"$"#,##0.00';
         r.getCell('ganancia').numFmt = '"$"#,##0.00';
       });
     } else {
-      const totalUSD = (v.precioVentaFinal || 0) * (v.cantidadVendida || 1);
+      const cantidad = v.cantidadVendida || 1;
+      const totalCobrado = obtenerTotalVentaCobrada(v);
       const r = wsVentas.addRow({
         id: v.id ? `#${v.id.slice(-6).toUpperCase()}` : 'N/A',
         fecha: formatearFechaExcel(v.fecha),
         cliente: v.nombreCliente || 'Cliente General',
         producto: v.nombreProducto,
-        cantidad: v.cantidadVendida || 1,
-        precio: v.precioVentaFinal || 0,
-        totalUSD: totalUSD,
-        ganancia: v.gananciaNeta || 0,
+        cantidad: cantidad,
+        precio: totalCobrado / cantidad,
+        incremento: obtenerIncrementoVenta(v),
+        totalUSD: totalCobrado,
+        ganancia: obtenerGananciaVentaConIncremento(v),
         metodo: v.metodoPago,
       });
       r.getCell('precio').numFmt = '"$"#,##0.00';
+      r.getCell('incremento').numFmt = '"$"#,##0.00';
       r.getCell('totalUSD').numFmt = '"$"#,##0.00';
       r.getCell('ganancia').numFmt = '"$"#,##0.00';
     }
