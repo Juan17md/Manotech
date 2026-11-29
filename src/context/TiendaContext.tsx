@@ -4,7 +4,7 @@ import { createContext, useContext, useState, useEffect, useCallback } from 'rea
 import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, query, orderBy, runTransaction, setDoc } from 'firebase/firestore';
 import { getAuth, onAuthStateChanged, getIdToken, User } from 'firebase/auth';
 import { db, app } from '@/services/firebase';
-import { Producto, Venta, ItemVenta, GastoOperativo, RolUsuario, Usuario, MetodoPago, RetiroCaja, CierreCaja, esVentaMultiProducto } from '@/types';
+import { Producto, Venta, ItemVenta, GastoOperativo, RolUsuario, Usuario, MetodoPago, RetiroCaja, CierreCaja, esVentaMultiProducto, esMetodoBs, calcularPrecioConIncremento } from '@/types';
 import { obtenerMensajeError } from '@/utils/errores';
 
 export interface TiendaState {
@@ -74,6 +74,7 @@ export interface NuevaVentaPayload {
     nombreProducto: string;
     cantidadVendida: number;
     precioVentaFinal: number;
+    porcentajeIncremento?: number; // Incremento individual por producto en Bs
   }[];
   metodoPago: MetodoPago;
   nombreCliente?: string;
@@ -266,23 +267,51 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
         transaction.update(ref, { stockActual: (data.stockActual || 0) - item.cantidadVendida });
       }
 
-      // Fase 3: Construir items con ganancia calculada
+      // Fase 3: Construir items con ganancia calculada e incremento por Bs (si aplica)
+      const esEnBs = esMetodoBs(payload.metodoPago);
+
       const itemsConGanancia: ItemVenta[] = productoDocs.map(({ data, item }) => {
         const costoTotal = (data.costoCompra || 0) * item.cantidadVendida;
         const ingresoTotal = item.precioVentaFinal * item.cantidadVendida;
+        const incrementoItem = esEnBs && item.porcentajeIncremento && item.porcentajeIncremento > 0
+          ? item.porcentajeIncremento
+          : 0;
+        const precioConIncremento = incrementoItem > 0
+          ? calcularPrecioConIncremento(item.precioVentaFinal, incrementoItem)
+          : undefined;
+
         return {
           productoId: item.productoId,
           nombreProducto: item.nombreProducto,
           cantidadVendida: item.cantidadVendida,
           precioVentaFinal: item.precioVentaFinal,
           gananciaNeta: ingresoTotal - costoTotal,
+          ...(incrementoItem > 0 && {
+            porcentajeIncremento: incrementoItem,
+            precioConIncremento,
+          }),
         };
       });
 
-      const totalUSD = itemsConGanancia.reduce((acc, i) => acc + i.precioVentaFinal * i.cantidadVendida, 0);
-      const gananciaNetaTotal = itemsConGanancia.reduce((acc, i) => acc + i.gananciaNeta, 0);
+      const totalUSD = Math.round(
+        itemsConGanancia.reduce((acc, i) => acc + i.precioVentaFinal * i.cantidadVendida, 0) * 100
+      ) / 100;
+      const gananciaNetaTotal = Math.round(
+        itemsConGanancia.reduce((acc, i) => acc + i.gananciaNeta, 0) * 100
+      ) / 100;
 
-      // Fase 4: Crear documento de venta
+      // Fase 4: Calcular total con incremento por pago en Bs (si al menos un producto tiene incremento)
+      const hayIncremento = itemsConGanancia.some(i => (i.porcentajeIncremento ?? 0) > 0);
+      const totalConIncremento = hayIncremento
+        ? Math.round(
+            itemsConGanancia.reduce(
+              (acc, i) => acc + (i.precioConIncremento ?? i.precioVentaFinal) * i.cantidadVendida,
+              0
+            ) * 100
+          ) / 100
+        : undefined;
+
+      // Fase 5: Crear documento de venta
       const primerItem = itemsConGanancia[0];
       const nuevaVentaRef = doc(collection(db, 'ventas'));
 
@@ -302,6 +331,9 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
         // Datos de la transacción
         metodoPago: payload.metodoPago,
         fecha: new Date().toISOString(),
+
+        // Incremento por pago en Bs
+        ...(totalConIncremento != null && { totalConIncremento }),
 
         // Datos del cliente
         ...(payload.nombreCliente && { nombreCliente: payload.nombreCliente }),

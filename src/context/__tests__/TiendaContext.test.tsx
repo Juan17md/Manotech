@@ -271,4 +271,48 @@ describe('TiendaContext - Ventas', () => {
       })
     ).rejects.toThrow(/No hay stock suficiente/);
   });
+
+  it('registrarVenta aplica incremento individual por producto en métodos Bs y conserva el base', async () => {
+    mockTransaccion(10);
+    const tienda = await obtenerTienda();
+
+    await tienda.registrarVenta({
+      items: [
+        { productoId: 'p1', nombreProducto: 'Cargador', cantidadVendida: 1, precioVentaFinal: 10, porcentajeIncremento: 30 },
+        { productoId: 'p2', nombreProducto: 'Cable', cantidadVendida: 1, precioVentaFinal: 5, porcentajeIncremento: 0 },
+      ],
+      metodoPago: 'Punto',
+    });
+
+    const transaccion = (await mocks.runTransaction.mock.results[0].value) as TransaccionSimulada;
+    const [, datosVenta] = transaccion.set.mock.calls[0];
+    expect(datosVenta).toMatchObject({
+      metodoPago: 'Punto',
+      totalUSD: 15,
+      totalConIncremento: 18,
+      gananciaNetaTotal: 5,
+    });
+    expect(datosVenta.items[0]).toMatchObject({
+      precioVentaFinal: 10,
+      porcentajeIncremento: 30,
+      precioConIncremento: 13,
+    });
+    expect(datosVenta.items[1].porcentajeIncremento).toBeUndefined();
+  });
+
+  it('registrarVenta ignora incremento si el método de pago no es en Bs', async () => {
+    mockTransaccion(10);
+    const tienda = await obtenerTienda();
+
+    await tienda.registrarVenta({
+      items: [{ productoId: 'p1', nombreProducto: 'Cargador', cantidadVendida: 1, precioVentaFinal: 10, porcentajeIncremento: 30 }],
+      metodoPago: 'Efectivo',
+    });
+
+    const transaccion = (await mocks.runTransaction.mock.results[0].value) as TransaccionSimulada;
+    const [, datosVenta] = transaccion.set.mock.calls[0];
+    expect(datosVenta.totalUSD).toBe(10);
+    expect(datosVenta.totalConIncremento).toBeUndefined();
+    expect(datosVenta.items[0].porcentajeIncremento).toBeUndefined();
+  });
 });
