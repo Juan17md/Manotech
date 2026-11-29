@@ -244,7 +244,7 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Nueva venta" className="fixed inset-0 z-[70] flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4 animate-in fade-in duration-200">
-      <div className="bg-superficie w-full max-w-6xl rounded-t-3xl md:rounded-3xl border border-[var(--glass-border)] shadow-[var(--glass-shadow)] overflow-hidden flex flex-col max-h-[96dvh] md:max-h-[94vh] h-[95dvh] md:h-auto">
+      <div className="bg-superficie w-full sm:max-w-[95dvw] 2xl:max-w-[1720px] rounded-t-3xl md:rounded-3xl border border-[var(--glass-border)] shadow-[var(--glass-shadow)] overflow-hidden flex flex-col max-h-[96dvh] md:max-h-[94vh] h-[95dvh] md:h-auto">
 
         {/* Header */}
         <div className="p-5 md:p-6 border-b border-[var(--glass-border)] flex justify-between items-center bg-[var(--glass-bg)]">
@@ -262,12 +262,12 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
           </button>
         </div>
 
-        {/* Contenido: 2 columnas asimétricas en desktop (5 vs 7), apilado en móvil */}
+        {/* Contenido: 2 columnas asimétricas en desktop (5 vs 7 en md/lg, 4 vs 8 en xl+), apilado en móvil */}
         <div className="overflow-y-auto p-5 md:p-6 pb-[calc(2rem+env(safe-area-inset-bottom))] md:pb-6">
           <form id="ventaForm" onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-6">
 
-            {/* ===== COLUMNA IZQUIERDA: Datos del Cliente + Método de Pago (col-span-5) ===== */}
-            <div className="space-y-4 md:col-span-5 order-1 md:order-1">
+            {/* ===== COLUMNA IZQUIERDA: Datos del Cliente + Método de Pago ===== */}
+            <div className="space-y-4 md:col-span-5 xl:col-span-4 order-1 md:order-1">
               <p className="text-xs font-bold text-texto-secundario uppercase tracking-wider">Información del Cliente</p>
 
               <div className="space-y-3 p-4 rounded-2xl border border-borde-sutil/70 bg-fondo-principal/40 backdrop-blur-md">
@@ -347,8 +347,8 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
               </div>
             </div>
 
-            {/* ===== COLUMNA DERECHA: Productos + Carrito (col-span-7 - MÁS ANCHO) ===== */}
-            <div className="space-y-4 md:col-span-7 order-2 md:order-2">
+            {/* ===== COLUMNA DERECHA: Productos + Carrito (MÁS ANCHO) ===== */}
+            <div className="space-y-4 md:col-span-7 xl:col-span-8 order-2 md:order-2">
 
               {/* Selector de productos */}
               <div className="space-y-1.5">
@@ -477,7 +477,7 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
                           <tr key={item.productoId} className="hover:bg-superficie-hover transition-colors">
                             {/* Producto */}
                             <td className="p-3 min-w-0">
-                              <p className="font-bold text-texto-primario truncate max-w-[160px] sm:max-w-[220px] text-sm">{item.nombreProducto}</p>
+                              <p className="font-bold text-texto-primario truncate max-w-[160px] sm:max-w-[220px] xl:max-w-[340px] text-sm">{item.nombreProducto}</p>
                               <p className="text-xs text-texto-secundario mt-0.5">PVP: ${item.precioSugerido.toFixed(2)}</p>
                             </td>
 
