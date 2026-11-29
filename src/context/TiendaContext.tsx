@@ -350,38 +350,48 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
 
   const anularVenta = async (id: string) => {
     const ventaRef = doc(db, 'ventas', id);
-    
+
     await runTransaction(db, async (transaction) => {
       const ventaDoc = await transaction.get(ventaRef);
       if (!ventaDoc.exists()) throw new Error("La venta no existe.");
-      
+
       const ventaData = ventaDoc.data() as Venta;
       if (ventaData.anulada) throw new Error("Esta venta ya ha sido anulada.");
-      
-      // Marcar la venta como anulada
-      transaction.update(ventaRef, { anulada: true });
-      
-      // Devolver stock: multi-producto o legacy
-      if (esVentaMultiProducto(ventaData)) {
-        for (const item of ventaData.items!) {
-          const productoRef = doc(db, 'productos', item.productoId);
-          const prodDoc = await transaction.get(productoRef);
-          if (prodDoc.exists()) {
-            const stockActual = prodDoc.data().stockActual || 0;
-            transaction.update(productoRef, {
-              stockActual: stockActual + item.cantidadVendida
-            });
-          }
-        }
-      } else if (ventaData.productoId) {
-        const productoRef = doc(db, 'productos', ventaData.productoId);
+
+      // Fase 1: construir la lista de stock a devolver (multi-producto o legacy)
+      const itemsADevolver = esVentaMultiProducto(ventaData)
+        ? ventaData.items!.map(item => ({
+            productoId: item.productoId,
+            cantidad: item.cantidadVendida,
+          }))
+        : ventaData.productoId
+          ? [{ productoId: ventaData.productoId, cantidad: ventaData.cantidadVendida }]
+          : [];
+
+      // Fase 2: leer TODOS los productos antes de escribir (requisito de Firestore)
+      const productosLeidos: {
+        ref: ReturnType<typeof doc>;
+        stockActual: number;
+        cantidad: number;
+      }[] = [];
+
+      for (const item of itemsADevolver) {
+        const productoRef = doc(db, 'productos', item.productoId);
         const prodDoc = await transaction.get(productoRef);
         if (prodDoc.exists()) {
-          const stockActual = prodDoc.data().stockActual || 0;
-          transaction.update(productoRef, { 
-            stockActual: stockActual + ventaData.cantidadVendida 
+          productosLeidos.push({
+            ref: productoRef,
+            stockActual: prodDoc.data().stockActual || 0,
+            cantidad: item.cantidad,
           });
         }
+      }
+
+      // Fase 3: aplicar todas las escrituras
+      transaction.update(ventaRef, { anulada: true });
+
+      for (const { ref, stockActual, cantidad } of productosLeidos) {
+        transaction.update(ref, { stockActual: stockActual + cantidad });
       }
     });
   };

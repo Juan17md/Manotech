@@ -316,3 +316,82 @@ describe('TiendaContext - Ventas', () => {
     expect(datosVenta.items[0].porcentajeIncremento).toBeUndefined();
   });
 });
+
+describe('TiendaContext - Anulación de ventas', () => {
+  beforeEach(() => {
+    mocks.runTransaction.mockReset();
+  });
+
+  const VENTA_CON_ITEMS = {
+    id: 'v1',
+    fecha: '2026-11-29T12:00:00.000Z',
+    metodoPago: 'Punto',
+    anulada: false,
+    items: [
+      { productoId: 'p1', nombreProducto: 'Cargador', cantidadVendida: 2, precioVentaFinal: 10, gananciaNeta: 8 },
+      { productoId: 'p2', nombreProducto: 'Cable', cantidadVendida: 1, precioVentaFinal: 5, gananciaNeta: 2 },
+    ],
+    totalUSD: 25,
+    gananciaNetaTotal: 10,
+    productoId: 'p1',
+    nombreProducto: 'Cargador',
+    cantidadVendida: 2,
+    precioVentaFinal: 10,
+    gananciaNeta: 8,
+  };
+
+  const mockTransaccionAnular = (venta: Record<string, unknown>) => {
+    const operaciones: string[] = [];
+    mocks.runTransaction.mockImplementation(async (_db: unknown, cb: (t: TransaccionSimulada) => Promise<void>) => {
+      const transaccion: TransaccionSimulada = {
+        get: vi.fn().mockImplementation(async (ref: RefSimulada) => {
+          operaciones.push(`get:${ref.coleccion}`);
+          if (ref.coleccion === 'ventas') {
+            return { exists: () => true, data: () => venta };
+          }
+          return { exists: () => true, data: () => ({ stockActual: 3 }) };
+        }),
+        update: vi.fn().mockImplementation((ref: RefSimulada) => {
+          operaciones.push(`update:${ref.coleccion}`);
+        }),
+        set: vi.fn(),
+      };
+      await cb(transaccion);
+      return transaccion;
+    });
+    return operaciones;
+  };
+
+  it('lee todos los productos antes de escribir y devuelve el stock', async () => {
+    const operaciones = mockTransaccionAnular(VENTA_CON_ITEMS);
+    const tienda = await obtenerTienda();
+
+    await tienda.anularVenta('v1');
+
+    const ultimaLecturaProducto = operaciones.lastIndexOf('get:productos');
+    const primeraEscritura = operaciones.findIndex(op => op.startsWith('update:'));
+    expect(ultimaLecturaProducto).toBeGreaterThan(-1);
+    expect(primeraEscritura).toBeGreaterThan(ultimaLecturaProducto);
+
+    const transaccion = (await mocks.runTransaction.mock.results[0].value) as TransaccionSimulada;
+    expect(transaccion.update).toHaveBeenCalledWith(
+      expect.objectContaining({ coleccion: 'ventas', id: 'v1' }),
+      { anulada: true }
+    );
+    expect(transaccion.update).toHaveBeenCalledWith(
+      expect.objectContaining({ coleccion: 'productos', id: 'p1' }),
+      { stockActual: 5 }
+    );
+    expect(transaccion.update).toHaveBeenCalledWith(
+      expect.objectContaining({ coleccion: 'productos', id: 'p2' }),
+      { stockActual: 4 }
+    );
+  });
+
+  it('rechaza anular una venta que ya está anulada', async () => {
+    mockTransaccionAnular({ ...VENTA_CON_ITEMS, anulada: true });
+    const tienda = await obtenerTienda();
+
+    await expect(tienda.anularVenta('v1')).rejects.toThrow('ya ha sido anulada');
+  });
+});

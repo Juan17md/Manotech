@@ -213,4 +213,75 @@ describe.runIf(CON_EMULADOR)('Reglas de Firestore - Módulo de Caja (emulador lo
       ).rejects.toThrow(/permission-denied|PERMISSION_DENIED/);
     });
   });
+
+  describe('Anulación de ventas', () => {
+    const PRODUCTO = {
+      sku: 'SKU-ANULAR',
+      nombre: 'Protector de prueba',
+      marca: 'Generic',
+      categoria: 'Protectores',
+      costoCompra: 2,
+      precioVenta: 8,
+      stockActual: 5,
+      stockMinimo: 1,
+    };
+
+    const VENTA_ANULAR = {
+      ...VENTA_BINANCE,
+      metodoPago: 'Punto',
+      productoId: 'prod-anular',
+      nombreProducto: 'Protector de prueba',
+      cantidadVendida: 2,
+      precioVentaFinal: 8,
+      gananciaNeta: 12,
+      items: [
+        {
+          productoId: 'prod-anular',
+          nombreProducto: 'Protector de prueba',
+          cantidadVendida: 2,
+          precioVentaFinal: 8,
+          gananciaNeta: 12,
+          porcentajeIncremento: 30,
+          precioConIncremento: 10.4,
+        },
+      ],
+      totalUSD: 16,
+      gananciaNetaTotal: 12,
+      totalConIncremento: 20.8,
+    };
+
+    it('permite marcar la venta como anulada y devolver el stock', async () => {
+      await entorno.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await db.doc('productos/prod-anular').set(PRODUCTO);
+        await db.doc('ventas/venta-anular').set(VENTA_ANULAR);
+      });
+
+      const db = autenticado.firestore();
+
+      await expect(
+        db.runTransaction(async (transaction) => {
+          const ventaRef = db.doc('ventas/venta-anular');
+          const productoRef = db.doc('productos/prod-anular');
+
+          // Todas las lecturas antes de cualquier escritura
+          const ventaSnap = await transaction.get(ventaRef);
+          const productoSnap = await transaction.get(productoRef);
+          if (!ventaSnap.exists) throw new Error('La venta de prueba no existe.');
+
+          const stockActual = productoSnap.data()?.stockActual ?? 0;
+
+          transaction.update(ventaRef, { anulada: true });
+          transaction.update(productoRef, { stockActual: stockActual + 2 });
+        })
+      ).resolves.toBeUndefined();
+
+      await entorno.withSecurityRulesDisabled(async (ctx) => {
+        const venta = await ctx.firestore().doc('ventas/venta-anular').get();
+        const producto = await ctx.firestore().doc('productos/prod-anular').get();
+        expect(venta.data()?.anulada).toBe(true);
+        expect(producto.data()?.stockActual).toBe(7);
+      });
+    });
+  });
 });
