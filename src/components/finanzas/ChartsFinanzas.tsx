@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useSyncExternalStore } from 'react'
-import { Venta, esVentaMultiProducto, obtenerTotalVenta } from '@/types'
+import { Venta, esVentaMultiProducto, obtenerTotalVentaCobrada } from '@/types'
 import { useTheme } from '@/components/providers/ThemeProvider'
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
@@ -49,7 +49,7 @@ export default function ChartsFinanzas({ ventas, semanaInicio }: Props) {
         const diaFin = new Date(diaInicio)
         diaFin.setHours(23, 59, 59, 999)
         if (f >= diaInicio && f <= diaFin) {
-          totales[i] += obtenerTotalVenta(v)
+          totales[i] += obtenerTotalVentaCobrada(v)
           break
         }
       }
@@ -63,7 +63,7 @@ export default function ChartsFinanzas({ ventas, semanaInicio }: Props) {
   const metodosPago = useMemo(() => {
     const agrupado: Record<string, number> = {}
     ventas.forEach(v => {
-      agrupado[v.metodoPago] = (agrupado[v.metodoPago] || 0) + obtenerTotalVenta(v)
+      agrupado[v.metodoPago] = (agrupado[v.metodoPago] || 0) + obtenerTotalVentaCobrada(v)
     })
     return Object.entries(agrupado)
       .map(([metodo, total]) => ({

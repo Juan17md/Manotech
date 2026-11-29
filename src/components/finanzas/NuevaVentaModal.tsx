@@ -2,9 +2,9 @@
 
 import { useState, useMemo, useEffect } from 'react';
 import { useTienda } from '@/context/TiendaContext';
-import { X, ShoppingCart, Search, Plus, Minus, Trash2 } from 'lucide-react';
+import { X, ShoppingCart, Search, Plus, Minus, Trash2, Percent } from 'lucide-react';
 import Select from '@/components/shared/Select';
-import { MetodoPago } from '@/types';
+import { MetodoPago, esMetodoBs, calcularPrecioConIncremento } from '@/types';
 import { MensajeToast } from '@/components/shared/Toast';
 
 interface ItemCarrito {
@@ -12,6 +12,7 @@ interface ItemCarrito {
   nombreProducto: string;
   cantidadVendida: number;
   precioVentaFinal: number;
+  porcentajeIncremento: number;
   stockDisponible: number;
   precioSugerido: number;
 }
@@ -68,8 +69,24 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
   }, [productos, busqueda, activeTab, itemsCarrito]);
 
   const totalUSD = useMemo(() => {
-    return itemsCarrito.reduce((acc, item) => acc + item.precioVentaFinal * item.cantidadVendida, 0);
+    return Math.round(
+      itemsCarrito.reduce((acc, item) => acc + item.precioVentaFinal * item.cantidadVendida, 0) * 100
+    ) / 100;
   }, [itemsCarrito]);
+
+  // Determinar si el método de pago es en Bs y calcular el total con incremento individual por producto
+  const esEnBs = esMetodoBs(metodoPago);
+  const totalConIncremento = useMemo(() => {
+    if (!esEnBs) return totalUSD;
+    return Math.round(
+      itemsCarrito.reduce((acc, item) => {
+        const precioUnitario = calcularPrecioConIncremento(item.precioVentaFinal, item.porcentajeIncremento);
+        return acc + precioUnitario * item.cantidadVendida;
+      }, 0) * 100
+    ) / 100;
+  }, [itemsCarrito, totalUSD, esEnBs]);
+
+  const hayIncrementoAplicado = esEnBs && totalConIncremento > totalUSD;
 
   const agregarAlCarrito = (productoId: string) => {
     const producto = productos.find(p => p.id === productoId);
@@ -92,6 +109,7 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
           nombreProducto: producto.nombre,
           cantidadVendida: 1,
           precioVentaFinal: producto.precioVenta,
+          porcentajeIncremento: 0,
           stockDisponible: producto.stockActual,
           precioSugerido: producto.precioVenta,
         },
@@ -117,6 +135,25 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
           : i
       )
     );
+  };
+
+  const actualizarIncrementoItem = (productoId: string, nuevoIncremento: string) => {
+    const valor = nuevoIncremento === '' ? 0 : Math.max(0, Number(nuevoIncremento));
+    if (Number.isNaN(valor)) return;
+    setItemsCarrito(prev =>
+      prev.map(i =>
+        i.productoId === productoId
+          ? { ...i, porcentajeIncremento: valor }
+          : i
+      )
+    );
+  };
+
+  const cambiarMetodoPago = (nuevoMetodo: MetodoPago) => {
+    setMetodoPago(nuevoMetodo);
+    if (!esMetodoBs(nuevoMetodo)) {
+      setItemsCarrito(prev => prev.map(i => ({ ...i, porcentajeIncremento: 0 })));
+    }
   };
 
   const eliminarDelCarrito = (productoId: string) => {
@@ -145,6 +182,9 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
           nombreProducto: i.nombreProducto,
           cantidadVendida: i.cantidadVendida,
           precioVentaFinal: i.precioVentaFinal,
+          ...(esEnBs && i.porcentajeIncremento > 0 && {
+            porcentajeIncremento: i.porcentajeIncremento,
+          }),
         })),
         metodoPago,
         nombreCliente: nombreCliente.trim() || undefined,
@@ -167,9 +207,44 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
 
   if (!isOpen) return null;
 
+  const resumenTotalCard = (
+    <div className="p-4 rounded-xl border border-exito/30 bg-exito/5 flex flex-col gap-2">
+      <div className="flex justify-between items-center">
+        <p className="text-sm text-texto-primario font-medium">Total a Cobrar:</p>
+        <p className="font-cifras text-2xl font-bold text-exito">
+          ${totalConIncremento.toFixed(2)}
+        </p>
+      </div>
+      {hayIncrementoAplicado && (
+        <>
+          <div className="flex justify-between items-center border-t border-exito/10 pt-2 text-xs">
+            <p className="text-texto-secundario">Precio base (sin incremento):</p>
+            <p className="font-cifras font-bold text-texto-secundario">
+              ${totalUSD.toFixed(2)}
+            </p>
+          </div>
+          <div className="flex justify-between items-center text-xs">
+            <p className="text-acento-aviso font-medium">Incremento aplicado:</p>
+            <p className="font-cifras font-bold text-acento-aviso">
+              +${(totalConIncremento - totalUSD).toFixed(2)}
+            </p>
+          </div>
+        </>
+      )}
+      {tasaBCV && (
+        <div className="flex justify-between items-center border-t border-exito/10 pt-2 text-xs">
+          <p className="text-texto-secundario">Total en Bolívares (BCV):</p>
+          <p className="font-cifras font-bold text-texto-primario">
+            Bs. {new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(totalConIncremento * tasaBCV)}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div role="dialog" aria-modal="true" aria-label="Nueva venta" className="fixed inset-0 z-[70] flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4 animate-in fade-in duration-200">
-      <div className="bg-superficie w-full max-w-6xl rounded-t-3xl md:rounded-3xl border border-[var(--glass-border)] shadow-[var(--glass-shadow)] overflow-hidden flex flex-col max-h-[96dvh] md:max-h-[94vh] h-[95dvh] md:h-auto">
+      <div className="bg-superficie w-full sm:max-w-[95dvw] 2xl:max-w-[1720px] rounded-t-3xl md:rounded-3xl border border-[var(--glass-border)] shadow-[var(--glass-shadow)] overflow-hidden flex flex-col max-h-[96dvh] md:max-h-[94vh] h-[95dvh] md:h-auto">
 
         {/* Header */}
         <div className="p-5 md:p-6 border-b border-[var(--glass-border)] flex justify-between items-center bg-[var(--glass-bg)]">
@@ -187,12 +262,12 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
           </button>
         </div>
 
-        {/* Contenido: 2 columnas asimétricas en desktop (5 vs 7), apilado en móvil */}
+        {/* Contenido: 2 columnas asimétricas en desktop (5 vs 7 en md/lg, 4 vs 8 en xl+), apilado en móvil */}
         <div className="overflow-y-auto p-5 md:p-6 pb-[calc(2rem+env(safe-area-inset-bottom))] md:pb-6">
           <form id="ventaForm" onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-6">
 
-            {/* ===== COLUMNA IZQUIERDA: Datos del Cliente + Método de Pago (col-span-5) ===== */}
-            <div className="space-y-4 md:col-span-5 order-1 md:order-1">
+            {/* ===== COLUMNA IZQUIERDA: Datos del Cliente + Método de Pago ===== */}
+            <div className="space-y-4 md:col-span-5 xl:col-span-4 order-1 md:order-1">
               <p className="text-xs font-bold text-texto-secundario uppercase tracking-wider">Información del Cliente</p>
 
               <div className="space-y-3 p-4 rounded-2xl border border-borde-sutil/70 bg-fondo-principal/40 backdrop-blur-md">
@@ -247,7 +322,7 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
                 <label className="text-xs font-bold text-texto-secundario uppercase tracking-wider">Método de Pago</label>
                 <Select
                   value={metodoPago}
-                  onChange={v => setMetodoPago(v as MetodoPago)}
+                  onChange={v => cambiarMetodoPago(v as MetodoPago)}
                   options={[
                     { value: 'Efectivo', label: 'Efectivo ($)' },
                     { value: 'Punto', label: 'Punto de Venta (BS)' },
@@ -258,31 +333,22 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
                   ]}
                   accentColor="emerald"
                 />
+                {esEnBs && (
+                  <p className="text-[11px] text-acento-aviso font-medium flex items-center gap-1.5 pt-1 animate-in fade-in duration-200">
+                    <Percent size={12} className="shrink-0" />
+                    Pago en Bs: ajusta el incremento (%) individual en cada producto del carrito.
+                  </p>
+                )}
               </div>
 
               {/* Resumen Total (visible siempre en columna izquierda en desktop) */}
               <div className="hidden md:block">
-                <div className="p-4 rounded-xl border border-exito/30 bg-exito/5 flex flex-col gap-2">
-                  <div className="flex justify-between items-center">
-                    <p className="text-sm text-texto-primario font-medium">Total a Cobrar:</p>
-                    <p className="font-cifras text-2xl font-bold text-exito">
-                      ${totalUSD.toFixed(2)}
-                    </p>
-                  </div>
-                  {tasaBCV && (
-                    <div className="flex justify-between items-center border-t border-exito/10 pt-2 text-xs">
-                      <p className="text-texto-secundario">Total en Bolívares (BCV):</p>
-                      <p className="font-cifras font-bold text-texto-primario">
-                        Bs. {new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(totalUSD * tasaBCV)}
-                      </p>
-                    </div>
-                  )}
-                </div>
+                {resumenTotalCard}
               </div>
             </div>
 
-            {/* ===== COLUMNA DERECHA: Productos + Carrito (col-span-7 - MÁS ANCHO) ===== */}
-            <div className="space-y-4 md:col-span-7 order-2 md:order-2">
+            {/* ===== COLUMNA DERECHA: Productos + Carrito (MÁS ANCHO) ===== */}
+            <div className="space-y-4 md:col-span-7 xl:col-span-8 order-2 md:order-2">
 
               {/* Selector de productos */}
               <div className="space-y-1.5">
@@ -389,18 +455,29 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
                       <thead>
                         <tr className="border-b border-borde-sutil bg-superficie-hover text-xs uppercase font-bold text-texto-secundario tracking-wider">
                           <th className="p-3">Producto</th>
-                          <th className="p-3 text-center w-32">Cant.</th>
-                          <th className="p-3 w-28 text-right">Precio ($)</th>
+                          <th className="p-3 text-center w-28">Cant.</th>
+                          <th className="p-3 w-24 text-right">Precio ($)</th>
+                          {esEnBs && (
+                            <th className="p-3 w-28 text-right text-acento-aviso">Incremento</th>
+                          )}
                           <th className="p-3 text-right w-28">Subtotal</th>
                           <th className="p-3 text-center w-12"></th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-borde-sutil/70">
-                        {itemsCarrito.map(item => (
+                        {itemsCarrito.map(item => {
+                          const precioUnitarioConIncremento = esEnBs
+                            ? calcularPrecioConIncremento(item.precioVentaFinal, item.porcentajeIncremento)
+                            : item.precioVentaFinal;
+                          const subtotalItem = Math.round(precioUnitarioConIncremento * item.cantidadVendida * 100) / 100;
+                          const subtotalBase = Math.round(item.precioVentaFinal * item.cantidadVendida * 100) / 100;
+                          const tieneIncremento = esEnBs && item.porcentajeIncremento > 0;
+
+                          return (
                           <tr key={item.productoId} className="hover:bg-superficie-hover transition-colors">
                             {/* Producto */}
                             <td className="p-3 min-w-0">
-                              <p className="font-bold text-texto-primario truncate max-w-[160px] sm:max-w-[240px] text-sm">{item.nombreProducto}</p>
+                              <p className="font-bold text-texto-primario truncate max-w-[160px] sm:max-w-[220px] xl:max-w-[340px] text-sm">{item.nombreProducto}</p>
                               <p className="text-xs text-texto-secundario mt-0.5">PVP: ${item.precioSugerido.toFixed(2)}</p>
                             </td>
 
@@ -438,13 +515,40 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
                                 value={item.precioVentaFinal || ''}
                                 onChange={e => actualizarPrecio(item.productoId, e.target.value)}
                                 placeholder={`$${item.precioSugerido.toFixed(2)}`}
-                                className="w-full bg-fondo-principal border border-borde-sutil rounded-md px-2.5 py-1.5 text-sm font-cifras font-bold text-texto-primario focus:outline-none focus:border-exito text-right"
+                                className="w-full min-w-[76px] bg-fondo-principal border border-borde-sutil rounded-md px-2.5 py-1.5 text-sm font-cifras font-bold text-texto-primario focus:outline-none focus:border-exito text-right"
                               />
                             </td>
 
+                            {/* Incremento individual en Bs */}
+                            {esEnBs && (
+                              <td className="p-3">
+                                <div className="relative min-w-[82px]">
+                                  <input
+                                    type="number"
+                                    inputMode="decimal"
+                                    step="0.1"
+                                    min="0"
+                                    aria-label={`Incremento para ${item.nombreProducto}`}
+                                    value={item.porcentajeIncremento || ''}
+                                    onFocus={e => e.target.select()}
+                                    onChange={e => actualizarIncrementoItem(item.productoId, e.target.value)}
+                                    className="w-full bg-fondo-principal border border-acento-aviso/40 rounded-md pl-2 pr-6 py-1.5 text-sm font-cifras font-bold text-texto-primario focus:outline-none focus:border-acento-aviso text-right"
+                                  />
+                                  <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-acento-aviso pointer-events-none">%</span>
+                                </div>
+                              </td>
+                            )}
+
                             {/* Subtotal */}
-                            <td className="p-3 text-right font-cifras font-bold text-exito text-sm sm:text-base whitespace-nowrap">
-                              ${(item.precioVentaFinal * item.cantidadVendida).toFixed(2)}
+                            <td className="p-3 text-right whitespace-nowrap">
+                              <p className="font-cifras font-bold text-exito text-sm sm:text-base">
+                                ${subtotalItem.toFixed(2)}
+                              </p>
+                              {tieneIncremento && (
+                                <p className="text-[10px] font-cifras text-texto-secundario mt-0.5">
+                                  Base: ${subtotalBase.toFixed(2)}
+                                </p>
+                              )}
                             </td>
 
                             {/* Eliminar */}
@@ -459,7 +563,8 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
                               </button>
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -468,22 +573,7 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
 
               {/* Resumen Total (visible en móvil) */}
               <div className="md:hidden">
-                <div className="p-4 rounded-xl border border-exito/30 bg-exito/5 flex flex-col gap-2">
-                  <div className="flex justify-between items-center">
-                    <p className="text-sm text-texto-primario font-medium">Total a Cobrar:</p>
-                    <p className="font-cifras text-2xl font-bold text-exito">
-                      ${totalUSD.toFixed(2)}
-                    </p>
-                  </div>
-                  {tasaBCV && (
-                    <div className="flex justify-between items-center border-t border-exito/10 pt-2 text-xs">
-                      <p className="text-texto-secundario">Total en Bolívares (BCV):</p>
-                      <p className="font-cifras font-bold text-texto-primario">
-                        Bs. {new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(totalUSD * tasaBCV)}
-                      </p>
-                    </div>
-                  )}
-                </div>
+                {resumenTotalCard}
               </div>
             </div>
 
@@ -497,7 +587,7 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
           </button>
           <button type="submit" form="ventaForm" disabled={isSubmitting || itemsCarrito.length === 0} className="flex-[2] px-8 py-3 rounded-xl font-bold bg-exito text-white shadow-lg shadow-exito/20 hover:-translate-y-0.5 hover:shadow-exito/40 active:scale-95 transition-all disabled:opacity-50 disabled:hover:translate-y-0 flex items-center justify-center gap-2">
             <ShoppingCart size={20} />
-            {isSubmitting ? 'Procesando...' : `Registrar Venta ($${totalUSD.toFixed(2)})`}
+            {isSubmitting ? 'Procesando...' : `Registrar Venta ($${totalConIncremento.toFixed(2)})`}
           </button>
         </div>
 

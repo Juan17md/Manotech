@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useTienda } from '@/context/TiendaContext';
 import { Search, ReceiptText, Receipt, Calendar, ChevronLeft, ChevronRight, ArrowRightLeft, TrendingDown, ShoppingCart, Ban, Eye } from 'lucide-react';
-import { obtenerTotalVenta, obtenerCantidadTotal, obtenerResumenProductos, Venta } from '@/types';
+import { obtenerTotalVentaCobrada, obtenerIncrementoVenta, obtenerCantidadTotal, obtenerResumenProductos, Venta } from '@/types';
 import DetalleVentaModal from '@/components/finanzas/DetalleVentaModal';
 import BotonExportar from '@/components/shared/BotonExportar';
 import { exportarVentasExcel, exportarGastosExcel } from '@/utils/exportExcel';
@@ -266,10 +266,15 @@ export default function HistorialPage() {
                       </div>
                       
                       <div className="text-right">
-                        <p className="text-[10px] sm:text-xs text-texto-secundario uppercase tracking-wider mb-0.5">Ingreso Neto</p>
+                        <p className="text-[10px] sm:text-xs text-texto-secundario uppercase tracking-wider mb-0.5">Total Cobrado</p>
                         <p className={`font-cifras font-bold text-base sm:text-lg ${venta.anulada ? 'text-texto-secundario line-through' : 'text-exito'}`}>
-                          ${obtenerTotalVenta(venta).toFixed(2)}
+                          ${obtenerTotalVentaCobrada(venta).toFixed(2)}
                         </p>
+                        {obtenerIncrementoVenta(venta) > 0 && (
+                          <p className="text-[10px] text-acento-aviso font-cifras font-bold">
+                            +${obtenerIncrementoVenta(venta).toFixed(2)} inc. Bs
+                          </p>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
@@ -307,7 +312,7 @@ export default function HistorialPage() {
                         <th className="py-4 px-4">Fecha</th>
                         <th className="py-4 px-4">Método de Pago</th>
                         <th className="py-4 px-4 text-center">Cantidad</th>
-                        <th className="py-4 px-4 text-right">Ingreso Total</th>
+                        <th className="py-4 px-4 text-right">Total Cobrado</th>
                         <th className="py-4 px-4 text-center">Acciones</th>
                       </tr>
                     </thead>
@@ -353,8 +358,13 @@ export default function HistorialPage() {
                           </td>
                           <td className="py-3.5 px-4 text-right whitespace-nowrap">
                             <span className={`font-cifras font-bold text-base ${venta.anulada ? 'text-texto-secundario line-through' : 'text-exito'}`}>
-                              ${obtenerTotalVenta(venta).toFixed(2)}
+                              ${obtenerTotalVentaCobrada(venta).toFixed(2)}
                             </span>
+                            {obtenerIncrementoVenta(venta) > 0 && (
+                              <p className="text-[10px] text-acento-aviso font-cifras font-bold mt-0.5">
+                                +${obtenerIncrementoVenta(venta).toFixed(2)} inc. Bs
+                              </p>
+                            )}
                           </td>
                           <td className="py-3.5 px-4">
                             <div className="flex items-center justify-center gap-2">

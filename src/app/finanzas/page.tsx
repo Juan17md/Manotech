@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect } from 'react';
 import { useTienda } from '@/context/TiendaContext';
-import { obtenerTotalVenta, obtenerGananciaVenta } from '@/types';
+import { obtenerTotalVentaCobrada, obtenerIncrementoVenta, obtenerGananciaVentaConIncremento } from '@/types';
 import NuevaVentaModal from '@/components/finanzas/NuevaVentaModal';
 import NuevoGastoModal from '@/components/finanzas/NuevoGastoModal';
 import ChartsFinanzas from '@/components/finanzas/ChartsFinanzas';
@@ -48,12 +48,13 @@ export default function FinanzasPage() {
       return fecha >= inicio && fecha <= fin;
     });
 
-    const ingresosBrutos = ventasDeSemana.reduce((acc, v) => acc + obtenerTotalVenta(v), 0);
-    const gananciaNeta = ventasDeSemana.reduce((acc, v) => acc + obtenerGananciaVenta(v), 0);
+    const ingresosBrutos = ventasDeSemana.reduce((acc, v) => acc + obtenerTotalVentaCobrada(v), 0);
+    const incrementoBs = ventasDeSemana.reduce((acc, v) => acc + obtenerIncrementoVenta(v), 0);
+    const gananciaOperativa = ventasDeSemana.reduce((acc, v) => acc + obtenerGananciaVentaConIncremento(v), 0);
     const totalGastos = gastosDeSemana.reduce((acc, g) => acc + g.monto, 0);
-    const balancePuro = gananciaNeta - totalGastos;
+    const balancePuro = gananciaOperativa - totalGastos;
 
-    return { ingresosBrutos, gananciaNeta, totalGastos, balancePuro, ventasDeSemana, gastosDeSemana };
+    return { ingresosBrutos, incrementoBs, gananciaOperativa, totalGastos, balancePuro, ventasDeSemana, gastosDeSemana };
   }, [ventas, gastos, semanaSeleccionada]);
 
   const inicioSemana = useMemo(() => getInicioSemana(semanaSeleccionada), [semanaSeleccionada]);
@@ -193,6 +194,11 @@ export default function FinanzasPage() {
               <h3 className="font-cifras font-bold text-xl sm:text-2xl text-texto-primario truncate">
                 ${finanzas.ingresosBrutos.toFixed(2)}
               </h3>
+              {finanzas.incrementoBs > 0 && (
+                <p className="text-[10px] text-acento-aviso font-medium mt-0.5">
+                  Incluye ${finanzas.incrementoBs.toFixed(2)} por pago en Bs
+                </p>
+              )}
             </div>
             <div className="p-2.5 sm:p-3 rounded-xl bg-acento-primario/10 text-acento-primario shrink-0 ml-3">
               <DollarSign size={18} />
@@ -206,8 +212,13 @@ export default function FinanzasPage() {
             <div className="min-w-0">
               <p className="text-xs sm:text-sm font-medium text-texto-secundario mb-1">Ganancia Operativa</p>
               <h3 className="font-cifras font-bold text-xl sm:text-2xl text-exito truncate">
-                ${finanzas.gananciaNeta.toFixed(2)}
+                ${finanzas.gananciaOperativa.toFixed(2)}
               </h3>
+              {finanzas.incrementoBs > 0 && (
+                <p className="text-[10px] text-texto-secundario mt-0.5">
+                  Incluye incremento por pago en Bs
+                </p>
+              )}
             </div>
             <div className="p-2.5 sm:p-3 rounded-xl bg-exito/10 text-exito shrink-0 ml-3">
               <TrendingUp size={18} />

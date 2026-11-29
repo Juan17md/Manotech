@@ -181,6 +181,28 @@ describe('calcularResumenCaja', () => {
     const res = calcularResumenCaja([ventaMulti], [], [], LUNES, DOMINGO);
     expect(res.ventas['Pago Móvil']).toBe(50);
   });
+
+  it('usa totalConIncremento en caja cuando una venta en Bs tiene incremento', () => {
+    const ventaBsIncremento: Venta = {
+      id: 'v-bs',
+      fecha: LUNES.toISOString(),
+      metodoPago: 'Punto',
+      items: [
+        { productoId: 'p1', nombreProducto: 'Cargador', cantidadVendida: 1, precioVentaFinal: 10, gananciaNeta: 5, porcentajeIncremento: 30, precioConIncremento: 13 },
+      ],
+      totalUSD: 10,
+      totalConIncremento: 13,
+      gananciaNetaTotal: 5,
+      productoId: 'p1',
+      nombreProducto: 'Cargador',
+      cantidadVendida: 1,
+      precioVentaFinal: 10,
+      gananciaNeta: 5,
+    };
+    const res = calcularResumenCaja([ventaBsIncremento], [], [], LUNES, DOMINGO);
+    expect(res.ventas.Punto).toBe(13);
+    expect(res.saldo.Punto).toBe(13);
+  });
 });
 
 describe('agruparGastosPorMetodo', () => {

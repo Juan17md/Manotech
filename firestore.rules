@@ -65,7 +65,10 @@ service cloud.firestore {
         // Formato multi-producto (opcional en ventas legacy): si existe, debe ser válido
         && (!request.resource.data.keys().hasAny(['totalUSD']) || (request.resource.data.totalUSD is number && request.resource.data.totalUSD >= 0))
         && (!request.resource.data.keys().hasAny(['gananciaNetaTotal']) || (request.resource.data.gananciaNetaTotal is number && request.resource.data.gananciaNetaTotal >= 0))
-        && (!request.resource.data.keys().hasAny(['items']) || (request.resource.data.items is list && request.resource.data.items.size() >= 1));
+        && (!request.resource.data.keys().hasAny(['items']) || (request.resource.data.items is list && request.resource.data.items.size() >= 1))
+        // Incremento por pago en Bs (opcional): si existe, debe ser numérico y >= 0
+        && (!request.resource.data.keys().hasAny(['porcentajeIncremento']) || (request.resource.data.porcentajeIncremento is number && request.resource.data.porcentajeIncremento >= 0))
+        && (!request.resource.data.keys().hasAny(['totalConIncremento']) || (request.resource.data.totalConIncremento is number && request.resource.data.totalConIncremento >= 0));
     }
 
     // 📉 REGLAS PARA GASTOS

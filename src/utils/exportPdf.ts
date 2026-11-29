@@ -1,6 +1,6 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { Producto, Venta, GastoOperativo, CierreCaja, esVentaMultiProducto } from '@/types';
+import { Producto, Venta, GastoOperativo, CierreCaja, esVentaMultiProducto, obtenerTotalVentaCobrada, obtenerIncrementoVenta, obtenerGananciaVentaConIncremento } from '@/types';
 import { obtenerDescripcionGasto } from '@/utils/gastos';
 import { METODOS_PAGO } from '@/utils/caja';
 
@@ -261,6 +261,7 @@ export const exportarVentasPdf = async (
   let totalUnidades = 0;
   let totalUSD = 0;
   let totalBS = 0;
+  let totalIncremento = 0;
   let totalGanancia = 0;
 
   const tableBody: string[][] = [];
@@ -270,14 +271,18 @@ export const exportarVentasPdf = async (
 
     if (esVentaMultiProducto(v)) {
       v.items!.forEach((item) => {
-        const totalVentaUSD = item.precioVentaFinal * item.cantidadVendida;
+        const precioUnitario = item.precioConIncremento ?? item.precioVentaFinal;
+        const totalVentaUSD = Math.round(precioUnitario * item.cantidadVendida * 100) / 100;
+        const incremento = Math.round((precioUnitario - item.precioVentaFinal) * item.cantidadVendida * 100) / 100;
+        const ganancia = Math.round((item.gananciaNeta + incremento) * 100) / 100;
         const totalVentaBS = totalVentaUSD * tasa;
 
         if (!esAnulada) {
           totalUnidades += item.cantidadVendida;
           totalUSD += totalVentaUSD;
           totalBS += totalVentaBS;
-          totalGanancia += item.gananciaNeta;
+          totalIncremento += incremento;
+          totalGanancia += ganancia;
         }
 
         tableBody.push([
@@ -285,34 +290,40 @@ export const exportarVentasPdf = async (
           v.nombreCliente || 'Cliente General',
           item.nombreProducto,
           `${item.cantidadVendida}`,
-          `$${item.precioVentaFinal.toFixed(2)}`,
+          `$${precioUnitario.toFixed(2)}`,
+          `$${incremento.toFixed(2)}`,
           `$${totalVentaUSD.toFixed(2)}`,
           `Bs. ${totalVentaBS.toFixed(2)}`,
-          `$${item.gananciaNeta.toFixed(2)}`,
+          `$${ganancia.toFixed(2)}`,
           v.metodoPago,
           esAnulada ? 'ANULADA' : 'COMPLETADA',
         ]);
       });
     } else {
-      const totalVentaUSD = (v.precioVentaFinal || 0) * (v.cantidadVendida || 1);
+      const cantidad = v.cantidadVendida || 1;
+      const totalVentaUSD = obtenerTotalVentaCobrada(v);
+      const incremento = obtenerIncrementoVenta(v);
+      const ganancia = obtenerGananciaVentaConIncremento(v);
       const totalVentaBS = totalVentaUSD * tasa;
 
       if (!esAnulada) {
-        totalUnidades += v.cantidadVendida || 1;
+        totalUnidades += cantidad;
         totalUSD += totalVentaUSD;
         totalBS += totalVentaBS;
-        totalGanancia += v.gananciaNeta || 0;
+        totalIncremento += incremento;
+        totalGanancia += ganancia;
       }
 
       tableBody.push([
         formatearFechaPdf(v.fecha),
         v.nombreCliente || 'Cliente General',
         v.nombreProducto,
-        `${v.cantidadVendida || 1}`,
-        `$${(v.precioVentaFinal || 0).toFixed(2)}`,
+        `${cantidad}`,
+        `$${(totalVentaUSD / cantidad).toFixed(2)}`,
+        `$${incremento.toFixed(2)}`,
         `$${totalVentaUSD.toFixed(2)}`,
         `Bs. ${totalVentaBS.toFixed(2)}`,
-        `$${(v.gananciaNeta || 0).toFixed(2)}`,
+        `$${ganancia.toFixed(2)}`,
         v.metodoPago,
         esAnulada ? 'ANULADA' : 'COMPLETADA',
       ]);
@@ -326,6 +337,7 @@ export const exportarVentasPdf = async (
       '',
       `${totalUnidades}`,
       '',
+      `$${totalIncremento.toFixed(2)}`,
       `$${totalUSD.toFixed(2)}`,
       `Bs. ${totalBS.toFixed(2)}`,
       `$${totalGanancia.toFixed(2)}`,
@@ -336,7 +348,7 @@ export const exportarVentasPdf = async (
 
   autoTable(doc, {
     startY: 33,
-    head: [['Fecha', 'Cliente', 'Producto', 'Cant.', 'P. Unit ($)', 'Total ($)', 'Total (Bs)', 'Ganancia ($)', 'Método', 'Estado']],
+    head: [['Fecha', 'Cliente', 'Producto', 'Cant.', 'P. Unit ($)', 'Inc. ($)', 'Total ($)', 'Total (Bs)', 'Ganancia ($)', 'Método', 'Estado']],
     body: tableBody,
     foot: tableFoot,
     styles: {
@@ -366,23 +378,24 @@ export const exportarVentasPdf = async (
       fontSize: 8,
     },
     columnStyles: {
-      0: { halign: 'center', cellWidth: 36 }, // Ancho suficiente para fecha y hora en 1 sola línea
-      1: { cellWidth: 30 },
-      2: { cellWidth: 44 }, // Salto de línea limpio sin cortar palabras
-      3: { halign: 'right', cellWidth: 12 },
-      4: { halign: 'right', cellWidth: 20 },
-      5: { halign: 'right', cellWidth: 22 },
-      6: { halign: 'right', cellWidth: 25 },
-      7: { halign: 'right', cellWidth: 20 },
-      8: { halign: 'center', cellWidth: 20 },
-      9: { halign: 'center', cellWidth: 26 }, // Ancho cómodo para COMPLETADA / ANULADA
+      0: { halign: 'center', cellWidth: 34 }, // Ancho suficiente para fecha y hora en 1 sola línea
+      1: { cellWidth: 26 },
+      2: { cellWidth: 40 }, // Salto de línea limpio sin cortar palabras
+      3: { halign: 'right', cellWidth: 11 },
+      4: { halign: 'right', cellWidth: 18 },
+      5: { halign: 'right', cellWidth: 16 },
+      6: { halign: 'right', cellWidth: 19 },
+      7: { halign: 'right', cellWidth: 23 },
+      8: { halign: 'right', cellWidth: 18 },
+      9: { halign: 'center', cellWidth: 19 },
+      10: { halign: 'center', cellWidth: 24 }, // Ancho cómodo para COMPLETADA / ANULADA
     },
     didParseCell: (data) => {
       if (data.section === 'body') {
         const rowData = data.row.raw as string[];
-        if (rowData && rowData[9] === 'ANULADA') {
+        if (rowData && rowData[10] === 'ANULADA') {
           data.cell.styles.textColor = [156, 163, 175];
-          if (data.column.index === 9) {
+          if (data.column.index === 10) {
             data.cell.styles.textColor = [220, 38, 38];
             data.cell.styles.fontStyle = 'bold';
           }
@@ -506,11 +519,9 @@ export const exportarReporteFinancieroPdf = async (
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
   const ventasValidas = ventasSemana.filter((v) => !v.anulada);
-  const ingresosBrutos = ventasValidas.reduce(
-    (acc, v) => acc + (v.precioVentaFinal || 0) * (v.cantidadVendida || 1),
-    0
-  );
-  const gananciaOperativa = ventasValidas.reduce((acc, v) => acc + (v.gananciaNeta || 0), 0);
+  const ingresosBrutos = ventasValidas.reduce((acc, v) => acc + obtenerTotalVentaCobrada(v), 0);
+  const incrementoBsTotal = ventasValidas.reduce((acc, v) => acc + obtenerIncrementoVenta(v), 0);
+  const gananciaOperativa = ventasValidas.reduce((acc, v) => acc + obtenerGananciaVentaConIncremento(v), 0);
   const totalGastos = gastosSemana.reduce((acc, g) => acc + (g.monto || 0), 0);
   const balanceNeto = gananciaOperativa - totalGastos;
 
@@ -532,6 +543,7 @@ export const exportarReporteFinancieroPdf = async (
     head: [['Métrica Financiera', 'Monto ($)', 'Monto en Bolívares (Bs)']],
     body: [
       ['Ingresos Brutos por Ventas', `$${ingresosBrutos.toFixed(2)}`, `Bs. ${(ingresosBrutos * tasa).toFixed(2)}`],
+      ['Incremento por Pago en Bs (incluido)', `$${incrementoBsTotal.toFixed(2)}`, `Bs. ${(incrementoBsTotal * tasa).toFixed(2)}`],
       ['Ganancia Operativa Neta', `$${gananciaOperativa.toFixed(2)}`, `Bs. ${(gananciaOperativa * tasa).toFixed(2)}`],
       ['Gastos Operativos Totales', `$${totalGastos.toFixed(2)}`, `Bs. ${(totalGastos * tasa).toFixed(2)}`],
       ['BALANCE FINAL NETO', `$${balanceNeto.toFixed(2)}`, `Bs. ${(balanceNeto * tasa).toFixed(2)}`],
@@ -553,7 +565,7 @@ export const exportarReporteFinancieroPdf = async (
       2: { halign: 'right', cellWidth: 48 },
     },
     didParseCell: (data) => {
-      if (data.section === 'body' && data.row.index === 3) {
+      if (data.section === 'body' && data.row.index === 4) {
         data.cell.styles.fontStyle = 'bold';
         data.cell.styles.fillColor = [241, 245, 249];
         if (data.column.index > 0) {
@@ -575,25 +587,30 @@ export const exportarReporteFinancieroPdf = async (
   ventasValidas.forEach((v) => {
     if (esVentaMultiProducto(v)) {
       v.items!.forEach((item) => {
-        const totalVentaUSD = item.precioVentaFinal * item.cantidadVendida;
+        const precioUnitario = item.precioConIncremento ?? item.precioVentaFinal;
+        const totalVentaUSD = Math.round(precioUnitario * item.cantidadVendida * 100) / 100;
+        const incremento = Math.round((precioUnitario - item.precioVentaFinal) * item.cantidadVendida * 100) / 100;
         ventasBody.push([
           v.id ? `#${v.id.slice(-6).toUpperCase()}` : 'N/A',
           formatearFechaPdf(v.fecha),
           item.nombreProducto,
           `${item.cantidadVendida}`,
-          `$${item.precioVentaFinal.toFixed(2)}`,
+          `$${precioUnitario.toFixed(2)}`,
+          `$${incremento.toFixed(2)}`,
           `$${totalVentaUSD.toFixed(2)}`,
           v.metodoPago,
         ]);
       });
     } else {
-      const totalVentaUSD = (v.precioVentaFinal || 0) * (v.cantidadVendida || 1);
+      const cantidad = v.cantidadVendida || 1;
+      const totalVentaUSD = obtenerTotalVentaCobrada(v);
       ventasBody.push([
         v.id ? `#${v.id.slice(-6).toUpperCase()}` : 'N/A',
         formatearFechaPdf(v.fecha),
         v.nombreProducto,
-        `${v.cantidadVendida || 1}`,
-        `$${(v.precioVentaFinal || 0).toFixed(2)}`,
+        `${cantidad}`,
+        `$${(totalVentaUSD / cantidad).toFixed(2)}`,
+        `$${obtenerIncrementoVenta(v).toFixed(2)}`,
         `$${totalVentaUSD.toFixed(2)}`,
         v.metodoPago,
       ]);
@@ -602,8 +619,8 @@ export const exportarReporteFinancieroPdf = async (
 
   autoTable(doc, {
     startY: finalY1 + 4,
-    head: [['ID Venta', 'Fecha', 'Producto', 'Cant.', 'Precio Unit.', 'Total ($)', 'Método Pago']],
-    body: ventasBody.length > 0 ? ventasBody : [['-', '-', 'Sin ventas registradas en este período', '-', '-', '-', '-']],
+    head: [['ID Venta', 'Fecha', 'Producto', 'Cant.', 'Precio Unit.', 'Inc. ($)', 'Total ($)', 'Método Pago']],
+    body: ventasBody.length > 0 ? ventasBody : [['-', '-', 'Sin ventas registradas en este período', '-', '-', '-', '-', '-']],
     styles: { font: 'Helvetica', overflow: 'linebreak', cellPadding: 2, valign: 'middle' },
     headStyles: {
       fillColor: [15, 23, 42],
@@ -616,13 +633,14 @@ export const exportarReporteFinancieroPdf = async (
       textColor: [30, 41, 59],
     },
     columnStyles: {
-      0: { halign: 'center', cellWidth: 18 },
-      1: { halign: 'center', cellWidth: 28 },
-      2: { cellWidth: 54 },
-      3: { halign: 'right', cellWidth: 12 },
-      4: { halign: 'right', cellWidth: 22 },
-      5: { halign: 'right', cellWidth: 24 },
-      6: { halign: 'center', cellWidth: 24 },
+      0: { halign: 'center', cellWidth: 16 },
+      1: { halign: 'center', cellWidth: 26 },
+      2: { cellWidth: 44 },
+      3: { halign: 'right', cellWidth: 11 },
+      4: { halign: 'right', cellWidth: 20 },
+      5: { halign: 'right', cellWidth: 16 },
+      6: { halign: 'right', cellWidth: 22 },
+      7: { halign: 'center', cellWidth: 22 },
     },
   });
 

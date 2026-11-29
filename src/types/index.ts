@@ -22,8 +22,10 @@ export interface ItemVenta {
   productoId: string;
   nombreProducto: string;
   cantidadVendida: number;
-  precioVentaFinal: number;  // Precio personalizado o PVP
-  gananciaNeta: number;      // Ganancia individual = (precio - costoCompra) * cantidad
+  precioVentaFinal: number;      // Precio base personalizado o PVP
+  gananciaNeta: number;          // Ganancia individual = (precio - costoCompra) * cantidad
+  porcentajeIncremento?: number; // Incremento (%) aplicado al pagar en Bs
+  precioConIncremento?: number;  // Precio unitario USD con incremento aplicado
 }
 
 export interface Venta {
@@ -40,8 +42,12 @@ export interface Venta {
 
   // ── Multi-producto (formato nuevo) ──
   items?: ItemVenta[];        // Array de artículos del carrito
-  totalUSD?: number;          // Total calculado de la transacción
+  totalUSD?: number;          // Total calculado de la transacción (precio base sin incremento)
   gananciaNetaTotal?: number; // Suma de ganancias de todos los items
+
+  // ── Incremento por pago en Bs (Punto, Pago Móvil, Transferencia) ──
+  porcentajeIncremento?: number; // Porcentaje de incremento aplicado (ej. 30 = 30%)
+  totalConIncremento?: number;   // Total en USD con incremento aplicado
 
   // ── Legacy (formato antiguo — retrocompatibilidad ventas históricas) ──
   productoId: string;
@@ -57,17 +63,66 @@ export interface Venta {
 export const esVentaMultiProducto = (v: Venta): boolean =>
   Array.isArray(v.items) && v.items.length > 0;
 
-/** Obtiene el total USD unificado */
+/** Obtiene el total USD unificado (precio base sin incremento) */
 export const obtenerTotalVenta = (v: Venta): number =>
   esVentaMultiProducto(v)
     ? (v.totalUSD ?? v.items!.reduce((acc, i) => acc + i.precioVentaFinal * i.cantidadVendida, 0))
     : (v.precioVentaFinal || 0) * (v.cantidadVendida || 1);
 
-/** Obtiene la ganancia neta unificada */
+/** Métodos de pago que operan en bolívares y admiten incremento */
+export const METODOS_BS: MetodoPago[] = ['Punto', 'Pago Móvil', 'Transferencia'];
+
+/** Indica si el método de pago opera en bolívares */
+export const esMetodoBs = (metodo: MetodoPago): boolean =>
+  METODOS_BS.includes(metodo);
+
+/** Calcula el precio unitario en USD aplicando un porcentaje de incremento */
+export const calcularPrecioConIncremento = (
+  precioBase: number,
+  porcentajeIncremento: number = 0
+): number => {
+  if (!porcentajeIncremento || porcentajeIncremento <= 0) {
+    return Math.round(precioBase * 100) / 100;
+  }
+  return Math.round(precioBase * (1 + porcentajeIncremento / 100) * 100) / 100;
+};
+
+/** Obtiene el total efectivo de la venta para caja (con incremento si aplica) */
+export const obtenerTotalVentaParaCaja = (v: Venta): number => {
+  if (v.totalConIncremento != null) return v.totalConIncremento;
+  if (esVentaMultiProducto(v)) {
+    return (
+      Math.round(
+        v.items!.reduce(
+          (acc, i) => acc + (i.precioConIncremento ?? i.precioVentaFinal) * i.cantidadVendida,
+          0
+        ) * 100
+      ) / 100
+    );
+  }
+  return obtenerTotalVenta(v);
+};
+
+/** Obtiene la ganancia neta unificada (sobre el precio base) */
 export const obtenerGananciaVenta = (v: Venta): number =>
   esVentaMultiProducto(v)
     ? (v.gananciaNetaTotal ?? v.items!.reduce((acc, i) => acc + i.gananciaNeta, 0))
     : (v.gananciaNeta || 0);
+
+/** Obtiene el total realmente cobrado (base + incremento por pago en Bs) */
+export const obtenerTotalVentaCobrada = (v: Venta): number =>
+  obtenerTotalVentaParaCaja(v);
+
+/** Obtiene el monto del incremento por pago en Bs (0 si no aplica) */
+export const obtenerIncrementoVenta = (v: Venta): number => {
+  const diferencia =
+    Math.round((obtenerTotalVentaCobrada(v) - obtenerTotalVenta(v)) * 100) / 100;
+  return diferencia > 0 ? diferencia : 0;
+};
+
+/** Obtiene la ganancia neta incluyendo el incremento por pago en Bs */
+export const obtenerGananciaVentaConIncremento = (v: Venta): number =>
+  Math.round((obtenerGananciaVenta(v) + obtenerIncrementoVenta(v)) * 100) / 100;
 
 /** Obtiene la cantidad total de unidades vendidas */
 export const obtenerCantidadTotal = (v: Venta): number =>

@@ -4,7 +4,7 @@ import { createContext, useContext, useState, useEffect, useCallback } from 'rea
 import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, query, orderBy, runTransaction, setDoc } from 'firebase/firestore';
 import { getAuth, onAuthStateChanged, getIdToken, User } from 'firebase/auth';
 import { db, app } from '@/services/firebase';
-import { Producto, Venta, ItemVenta, GastoOperativo, RolUsuario, Usuario, MetodoPago, RetiroCaja, CierreCaja, esVentaMultiProducto } from '@/types';
+import { Producto, Venta, ItemVenta, GastoOperativo, RolUsuario, Usuario, MetodoPago, RetiroCaja, CierreCaja, esVentaMultiProducto, esMetodoBs, calcularPrecioConIncremento } from '@/types';
 import { obtenerMensajeError } from '@/utils/errores';
 
 export interface TiendaState {
@@ -74,6 +74,7 @@ export interface NuevaVentaPayload {
     nombreProducto: string;
     cantidadVendida: number;
     precioVentaFinal: number;
+    porcentajeIncremento?: number; // Incremento individual por producto en Bs
   }[];
   metodoPago: MetodoPago;
   nombreCliente?: string;
@@ -266,23 +267,51 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
         transaction.update(ref, { stockActual: (data.stockActual || 0) - item.cantidadVendida });
       }
 
-      // Fase 3: Construir items con ganancia calculada
+      // Fase 3: Construir items con ganancia calculada e incremento por Bs (si aplica)
+      const esEnBs = esMetodoBs(payload.metodoPago);
+
       const itemsConGanancia: ItemVenta[] = productoDocs.map(({ data, item }) => {
         const costoTotal = (data.costoCompra || 0) * item.cantidadVendida;
         const ingresoTotal = item.precioVentaFinal * item.cantidadVendida;
+        const incrementoItem = esEnBs && item.porcentajeIncremento && item.porcentajeIncremento > 0
+          ? item.porcentajeIncremento
+          : 0;
+        const precioConIncremento = incrementoItem > 0
+          ? calcularPrecioConIncremento(item.precioVentaFinal, incrementoItem)
+          : undefined;
+
         return {
           productoId: item.productoId,
           nombreProducto: item.nombreProducto,
           cantidadVendida: item.cantidadVendida,
           precioVentaFinal: item.precioVentaFinal,
           gananciaNeta: ingresoTotal - costoTotal,
+          ...(incrementoItem > 0 && {
+            porcentajeIncremento: incrementoItem,
+            precioConIncremento,
+          }),
         };
       });
 
-      const totalUSD = itemsConGanancia.reduce((acc, i) => acc + i.precioVentaFinal * i.cantidadVendida, 0);
-      const gananciaNetaTotal = itemsConGanancia.reduce((acc, i) => acc + i.gananciaNeta, 0);
+      const totalUSD = Math.round(
+        itemsConGanancia.reduce((acc, i) => acc + i.precioVentaFinal * i.cantidadVendida, 0) * 100
+      ) / 100;
+      const gananciaNetaTotal = Math.round(
+        itemsConGanancia.reduce((acc, i) => acc + i.gananciaNeta, 0) * 100
+      ) / 100;
 
-      // Fase 4: Crear documento de venta
+      // Fase 4: Calcular total con incremento por pago en Bs (si al menos un producto tiene incremento)
+      const hayIncremento = itemsConGanancia.some(i => (i.porcentajeIncremento ?? 0) > 0);
+      const totalConIncremento = hayIncremento
+        ? Math.round(
+            itemsConGanancia.reduce(
+              (acc, i) => acc + (i.precioConIncremento ?? i.precioVentaFinal) * i.cantidadVendida,
+              0
+            ) * 100
+          ) / 100
+        : undefined;
+
+      // Fase 5: Crear documento de venta
       const primerItem = itemsConGanancia[0];
       const nuevaVentaRef = doc(collection(db, 'ventas'));
 
@@ -303,6 +332,9 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
         metodoPago: payload.metodoPago,
         fecha: new Date().toISOString(),
 
+        // Incremento por pago en Bs
+        ...(totalConIncremento != null && { totalConIncremento }),
+
         // Datos del cliente
         ...(payload.nombreCliente && { nombreCliente: payload.nombreCliente }),
         ...(payload.cedulaCliente && { cedulaCliente: payload.cedulaCliente }),
@@ -318,38 +350,48 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
 
   const anularVenta = async (id: string) => {
     const ventaRef = doc(db, 'ventas', id);
-    
+
     await runTransaction(db, async (transaction) => {
       const ventaDoc = await transaction.get(ventaRef);
       if (!ventaDoc.exists()) throw new Error("La venta no existe.");
-      
+
       const ventaData = ventaDoc.data() as Venta;
       if (ventaData.anulada) throw new Error("Esta venta ya ha sido anulada.");
-      
-      // Marcar la venta como anulada
-      transaction.update(ventaRef, { anulada: true });
-      
-      // Devolver stock: multi-producto o legacy
-      if (esVentaMultiProducto(ventaData)) {
-        for (const item of ventaData.items!) {
-          const productoRef = doc(db, 'productos', item.productoId);
-          const prodDoc = await transaction.get(productoRef);
-          if (prodDoc.exists()) {
-            const stockActual = prodDoc.data().stockActual || 0;
-            transaction.update(productoRef, {
-              stockActual: stockActual + item.cantidadVendida
-            });
-          }
-        }
-      } else if (ventaData.productoId) {
-        const productoRef = doc(db, 'productos', ventaData.productoId);
+
+      // Fase 1: construir la lista de stock a devolver (multi-producto o legacy)
+      const itemsADevolver = esVentaMultiProducto(ventaData)
+        ? ventaData.items!.map(item => ({
+            productoId: item.productoId,
+            cantidad: item.cantidadVendida,
+          }))
+        : ventaData.productoId
+          ? [{ productoId: ventaData.productoId, cantidad: ventaData.cantidadVendida }]
+          : [];
+
+      // Fase 2: leer TODOS los productos antes de escribir (requisito de Firestore)
+      const productosLeidos: {
+        ref: ReturnType<typeof doc>;
+        stockActual: number;
+        cantidad: number;
+      }[] = [];
+
+      for (const item of itemsADevolver) {
+        const productoRef = doc(db, 'productos', item.productoId);
         const prodDoc = await transaction.get(productoRef);
         if (prodDoc.exists()) {
-          const stockActual = prodDoc.data().stockActual || 0;
-          transaction.update(productoRef, { 
-            stockActual: stockActual + ventaData.cantidadVendida 
+          productosLeidos.push({
+            ref: productoRef,
+            stockActual: prodDoc.data().stockActual || 0,
+            cantidad: item.cantidad,
           });
         }
+      }
+
+      // Fase 3: aplicar todas las escrituras
+      transaction.update(ventaRef, { anulada: true });
+
+      for (const { ref, stockActual, cantidad } of productosLeidos) {
+        transaction.update(ref, { stockActual: stockActual + cantidad });
       }
     });
   };

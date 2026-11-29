@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { X, ReceiptText, Calendar, ArrowRightLeft, Ban, ShieldCheck, User, Phone, FileText, MapPin, Package } from 'lucide-react';
-import { Venta, esVentaMultiProducto, obtenerTotalVenta, obtenerCantidadTotal } from '@/types';
+import { Venta, esVentaMultiProducto, obtenerTotalVenta, obtenerTotalVentaParaCaja, obtenerCantidadTotal } from '@/types';
 
 interface Props {
   isOpen: boolean;
@@ -26,7 +26,9 @@ export default function DetalleVentaModal({ isOpen, onClose, venta, tasaBCV }: P
   if (!isOpen || !venta) return null;
 
   const esMulti = esVentaMultiProducto(venta);
-  const totalUSD = obtenerTotalVenta(venta);
+  const totalBaseUSD = obtenerTotalVenta(venta);
+  const totalUSD = obtenerTotalVentaParaCaja(venta);
+  const tieneIncremento = totalUSD > totalBaseUSD;
   const totalBS = tasaBCV ? totalUSD * tasaBCV : null;
   const cantidadTotal = obtenerCantidadTotal(venta);
 
@@ -83,7 +85,9 @@ export default function DetalleVentaModal({ isOpen, onClose, venta, tasaBCV }: P
               /* Vista multi-producto */
               <div className="space-y-2">
                 {venta.items!.map((item, idx) => {
-                  const subtotalUSD = item.precioVentaFinal * item.cantidadVendida;
+                  const precioUnitarioFinal = item.precioConIncremento ?? item.precioVentaFinal;
+                  const subtotalUSD = precioUnitarioFinal * item.cantidadVendida;
+                  const tieneIncItem = (item.porcentajeIncremento ?? 0) > 0;
                   return (
                     <div key={idx} className="p-3 rounded-xl bg-fondo-principal/60 border border-borde-sutil/70 flex justify-between items-center gap-3">
                       <div className="flex items-center gap-3 min-w-0">
@@ -91,9 +95,17 @@ export default function DetalleVentaModal({ isOpen, onClose, venta, tasaBCV }: P
                           <Package size={14} />
                         </div>
                         <div className="min-w-0">
-                          <p className="font-bold text-sm text-texto-primario leading-tight truncate">{item.nombreProducto}</p>
+                          <div className="flex items-center gap-1.5">
+                            <p className="font-bold text-sm text-texto-primario leading-tight truncate">{item.nombreProducto}</p>
+                            {tieneIncItem && (
+                              <span className="px-1.5 py-0.5 rounded bg-acento-aviso/15 text-acento-aviso font-cifras font-bold text-[10px] shrink-0">
+                                +{item.porcentajeIncremento}%
+                              </span>
+                            )}
+                          </div>
                           <p className="text-[10px] text-texto-secundario mt-0.5 font-cifras">
-                            {item.cantidadVendida} × ${item.precioVentaFinal.toFixed(2)}
+                            {item.cantidadVendida} × ${precioUnitarioFinal.toFixed(2)}
+                            {tieneIncItem && ` (Base: $${item.precioVentaFinal.toFixed(2)})`}
                           </p>
                         </div>
                       </div>
@@ -110,16 +122,24 @@ export default function DetalleVentaModal({ isOpen, onClose, venta, tasaBCV }: P
                 })}
 
                 {/* Total general */}
-                <div className="p-3 rounded-xl border border-exito/20 bg-exito/5 flex justify-between items-center">
-                  <p className="text-sm text-texto-primario font-medium">Total de Venta:</p>
-                  <div className="text-right">
-                    <p className="font-cifras font-bold text-texto-primario text-xl">${totalUSD.toFixed(2)}</p>
-                    {totalBS && (
-                      <p className="text-xs text-texto-secundario font-cifras mt-0.5">
-                        Bs. {new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(totalBS)}
-                      </p>
-                    )}
+                <div className="p-3 rounded-xl border border-exito/20 bg-exito/5 space-y-1.5">
+                  <div className="flex justify-between items-center">
+                    <p className="text-sm text-texto-primario font-medium">Total de Venta:</p>
+                    <div className="text-right">
+                      <p className="font-cifras font-bold text-texto-primario text-xl">${totalUSD.toFixed(2)}</p>
+                      {totalBS && (
+                        <p className="text-xs text-texto-secundario font-cifras mt-0.5">
+                          Bs. {new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(totalBS)}
+                        </p>
+                      )}
+                    </div>
                   </div>
+                  {tieneIncremento && (
+                    <div className="flex justify-between items-center border-t border-exito/10 pt-1.5 text-xs">
+                      <span className="text-texto-secundario">Base sin incremento:</span>
+                      <span className="font-cifras text-texto-secundario font-bold">${totalBaseUSD.toFixed(2)}</span>
+                    </div>
+                  )}
                 </div>
               </div>
             ) : (
