@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { Sora, Manrope, IBM_Plex_Mono } from 'next/font/google';
+import { Analytics } from '@vercel/analytics/next';
 import { Providers } from '@/components/providers/Providers';
 import { AuthGuard } from '@/components/providers/AuthGuard';
 import './globals.css';
@@ -47,6 +48,7 @@ export default function RootLayout({
             <LayoutWrapper>{children}</LayoutWrapper>
           </AuthGuard>
         </Providers>
+        <Analytics />
       </body>
     </html>
   );
