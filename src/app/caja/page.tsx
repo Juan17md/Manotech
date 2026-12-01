@@ -258,7 +258,7 @@ export default function CajaPage() {
       </div>
 
       {/* Grid de KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
         <div className="glass-panel p-5 md:p-6 rounded-2xl">
           <div className="flex items-start justify-between">
             <div className="min-w-0">
@@ -301,23 +301,6 @@ export default function CajaPage() {
           </div>
         </div>
 
-        <div className="glass-panel p-5 md:p-6 rounded-2xl">
-          <div className="flex items-start justify-between">
-            <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-medium text-texto-secundario mb-1">Saldo Total Actual</p>
-              <h3 className="font-cifras font-bold text-xl sm:text-2xl text-texto-primario truncate">
-                ${resumenVisible.totalSaldo.toFixed(2)}
-              </h3>
-              <p className="text-[10px] text-texto-secundario mt-0.5">
-                Suma de todos los métodos · {modoSaldo === 'total' ? 'Total' : 'Semanal'}
-              </p>
-            </div>
-            <div className="p-2.5 sm:p-3 rounded-xl bg-acento-primario/10 text-acento-primario shrink-0 ml-3">
-              <Wallet size={18} />
-            </div>
-          </div>
-        </div>
-
       </div>
 
       {/* Tarjetas por Método de Pago */}
@@ -356,6 +339,24 @@ export default function CajaPage() {
             </div>
           </div>
         </div>
+
+        <div className="glass-panel p-5 md:p-6 rounded-2xl">
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-medium text-texto-secundario mb-1">Saldo Total Actual</p>
+              <h3 className="font-cifras font-bold text-2xl sm:text-3xl text-texto-primario truncate">
+                ${resumenVisible.totalSaldo.toFixed(2)}
+              </h3>
+              <p className="text-[11px] text-texto-secundario mt-1">
+                Suma de todos los métodos · {modoSaldo === 'total' ? 'Total' : 'Semanal'}
+              </p>
+            </div>
+            <div className="p-3 sm:p-4 rounded-xl bg-acento-primario/10 text-acento-primario shrink-0">
+              <Wallet size={24} />
+            </div>
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
           {(['Punto', 'Pago Móvil', 'Transferencia', 'Binance', 'Efectivo', 'Zelle'] as MetodoPago[]).map(metodo => {
             const { value, label } = METODOS_PAGO.find(m => m.value === metodo) ?? { value: metodo, label: metodo };
