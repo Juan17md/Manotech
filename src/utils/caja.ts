@@ -100,6 +100,24 @@ export function calcularResumenCaja(ventas: Venta[], retiros: RetiroCaja[], gast
   };
 }
 
+/**
+ * Suma los saldos iniciales configurados por método al resumen acumulado.
+ * Se usa únicamente en la vista Total, ya que el saldo inicial representa
+ * el punto de partida histórico de la caja.
+ */
+export function aplicarSaldosIniciales(resumen: ResumenCajaSemana, saldosIniciales: MontosPorMetodo): ResumenCajaSemana {
+  const saldo: MontosPorMetodo = { ...resumen.saldo };
+  METODOS_PAGO.forEach(({ value }) => {
+    saldo[value] = redondear((saldo[value] ?? 0) + (saldosIniciales[value] ?? 0));
+  });
+
+  return {
+    ...resumen,
+    saldo,
+    totalSaldo: sumarMontos(saldo),
+  };
+}
+
 export function calcularDiferenciaCierre(saldoEsperado: MontosPorMetodo, arqueoReal: MontosPorMetodo): MontosPorMetodo {
   const diferencia: MontosPorMetodo = {};
   METODOS_PAGO.forEach(({ value }) => {

@@ -5,12 +5,13 @@ import { useTienda } from '@/context/TiendaContext';
 import { CierreCaja, MetodoPago, RetiroCaja } from '@/types';
 import {
   Wallet, TrendingUp, TrendingDown, Plus, Trash2, ClipboardCheck,
-  ChevronLeft, ChevronRight, ArrowDownRight, Minus, Receipt,
+  ChevronLeft, ChevronRight, ArrowDownRight, Minus, Receipt, SlidersHorizontal,
 } from 'lucide-react';
 import { getInicioSemana, getInicioSemanaMasAntigua, getSemanaAnterior, getSemanaSiguiente, formatearSemana, esSemanaActual } from '@/utils/fechas';
-import { METODOS_PAGO, METODO_COLORS, calcularResumenCaja, calcularResumenCajaTotal, nombreMetodo } from '@/utils/caja';
+import { METODOS_PAGO, METODO_COLORS, calcularResumenCaja, calcularResumenCajaTotal, aplicarSaldosIniciales, nombreMetodo } from '@/utils/caja';
 import BotonExportar from '@/components/shared/BotonExportar';
 import ModalRetiro from '@/components/caja/ModalRetiro';
+import ModalSaldosIniciales from '@/components/caja/ModalSaldosIniciales';
 import ModalCierre from '@/components/caja/ModalCierre';
 import HistorialCierres from '@/components/caja/HistorialCierres';
 import Toast, { MensajeToast } from '@/components/shared/Toast';
@@ -18,11 +19,12 @@ import { exportarCierreExcel } from '@/utils/exportExcel';
 import { exportarCierrePdf } from '@/utils/exportPdf';
 
 export default function CajaPage() {
-  const { ventas, retiros, gastos, cierres, tasaBCV, eliminarRetiro } = useTienda();
+  const { ventas, retiros, gastos, cierres, saldosIniciales, tasaBCV, eliminarRetiro } = useTienda();
 
   const [semanaSeleccionada, setSemanaSeleccionada] = useState(() => getInicioSemana(new Date()));
   const [modoSaldo, setModoSaldo] = useState<'semanal' | 'total'>('semanal');
   const [modalRetiroOpen, setModalRetiroOpen] = useState(false);
+  const [modalSaldosOpen, setModalSaldosOpen] = useState(false);
   const [modalCierreOpen, setModalCierreOpen] = useState(false);
   const [cierreSeleccionado, setCierreSeleccionado] = useState<CierreCaja | null>(null);
   const [retiroAEliminar, setRetiroAEliminar] = useState<RetiroCaja | null>(null);
@@ -54,7 +56,10 @@ export default function CajaPage() {
     [ventas, retiros, gastos]
   );
 
-  const resumenVisible = modoSaldo === 'total' ? resumenTotal : resumen;
+  const resumenVisible = useMemo(
+    () => modoSaldo === 'total' ? aplicarSaldosIniciales(resumenTotal, saldosIniciales) : resumen,
+    [modoSaldo, resumenTotal, resumen, saldosIniciales]
+  );
 
   const cierreDeSemana = useMemo(
     () => cierres.find(c => c.semanaInicio === claveSemana) ?? null,
@@ -253,7 +258,7 @@ export default function CajaPage() {
       </div>
 
       {/* Grid de KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
         <div className="glass-panel p-5 md:p-6 rounded-2xl">
           <div className="flex items-start justify-between">
             <div className="min-w-0">
@@ -296,49 +301,62 @@ export default function CajaPage() {
           </div>
         </div>
 
-        <div className="glass-panel p-5 md:p-6 rounded-2xl">
-          <div className="flex items-start justify-between">
-            <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-medium text-texto-secundario mb-1">Saldo Disponible Total</p>
-              <h3 className="font-cifras font-bold text-xl sm:text-2xl text-texto-primario truncate">
-                ${resumen.totalSaldo.toFixed(2)}
-              </h3>
-              <p className="text-[10px] text-texto-secundario mt-0.5">Ventas − Retiros − Gastos</p>
-            </div>
-            <div className="p-2.5 sm:p-3 rounded-xl bg-acento-primario/10 text-acento-primario shrink-0 ml-3">
-              <Wallet size={18} />
-            </div>
-          </div>
-        </div>
       </div>
 
       {/* Tarjetas por Método de Pago */}
       <div className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="font-titulos font-bold text-lg text-texto-primario">Saldo por Método de Pago</h3>
-          <div className="p-1 glass-panel rounded-xl flex shrink-0">
+          <div className="flex items-center gap-2 ml-auto">
             <button
-              onClick={() => setModoSaldo('total')}
-              className={`px-4 sm:px-5 py-2 rounded-lg text-sm font-bold transition-all duration-300 ${
-                modoSaldo === 'total'
-                  ? 'bg-acento-primario text-white shadow-md shadow-acento-primario/20'
-                  : 'text-texto-secundario hover:text-texto-primario hover:bg-superficie-hover'
-              }`}
+              onClick={() => setModalSaldosOpen(true)}
+              className="flex items-center gap-1.5 px-3 sm:px-4 py-2.5 rounded-xl text-sm font-bold bg-acento-primario/10 text-acento-primario hover:bg-acento-primario/20 transition-colors min-h-[44px]"
             >
-              Total
+              <SlidersHorizontal size={16} />
+              Definir
             </button>
-            <button
-              onClick={() => setModoSaldo('semanal')}
-              className={`px-4 sm:px-5 py-2 rounded-lg text-sm font-bold transition-all duration-300 ${
-                modoSaldo === 'semanal'
-                  ? 'bg-acento-primario text-white shadow-md shadow-acento-primario/20'
-                  : 'text-texto-secundario hover:text-texto-primario hover:bg-superficie-hover'
-              }`}
-            >
-              Semanal
-            </button>
+            <div className="p-1 glass-panel rounded-xl flex shrink-0">
+              <button
+                onClick={() => setModoSaldo('total')}
+                className={`px-4 sm:px-5 py-2 rounded-lg text-sm font-bold transition-all duration-300 ${
+                  modoSaldo === 'total'
+                    ? 'bg-acento-primario text-white shadow-md shadow-acento-primario/20'
+                    : 'text-texto-secundario hover:text-texto-primario hover:bg-superficie-hover'
+                }`}
+              >
+                Total
+              </button>
+              <button
+                onClick={() => setModoSaldo('semanal')}
+                className={`px-4 sm:px-5 py-2 rounded-lg text-sm font-bold transition-all duration-300 ${
+                  modoSaldo === 'semanal'
+                    ? 'bg-acento-primario text-white shadow-md shadow-acento-primario/20'
+                    : 'text-texto-secundario hover:text-texto-primario hover:bg-superficie-hover'
+                }`}
+              >
+                Semanal
+              </button>
+            </div>
           </div>
         </div>
+
+        <div className="glass-panel p-5 md:p-6 rounded-2xl">
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-medium text-texto-secundario mb-1">Saldo Total Actual</p>
+              <h3 className="font-cifras font-bold text-2xl sm:text-3xl text-texto-primario truncate">
+                ${resumenVisible.totalSaldo.toFixed(2)}
+              </h3>
+              <p className="text-[11px] text-texto-secundario mt-1">
+                Suma de todos los métodos · {modoSaldo === 'total' ? 'Total' : 'Semanal'}
+              </p>
+            </div>
+            <div className="p-3 sm:p-4 rounded-xl bg-acento-primario/10 text-acento-primario shrink-0">
+              <Wallet size={24} />
+            </div>
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
           {(['Punto', 'Pago Móvil', 'Transferencia', 'Binance', 'Efectivo', 'Zelle'] as MetodoPago[]).map(metodo => {
             const { value, label } = METODOS_PAGO.find(m => m.value === metodo) ?? { value: metodo, label: metodo };
@@ -346,7 +364,9 @@ export default function CajaPage() {
             const retirosMetodo = resumenVisible.retiros[value] ?? 0;
             const gastosMetodo = resumenVisible.gastos[value] ?? 0;
             const saldoMetodo = resumenVisible.saldo[value] ?? 0;
-            const sinMovimiento = ventasMetodo === 0 && retirosMetodo === 0 && gastosMetodo === 0;
+            const saldoInicialMetodo = saldosIniciales[value] ?? 0;
+            const sinMovimiento = ventasMetodo === 0 && retirosMetodo === 0 && gastosMetodo === 0
+              && (modoSaldo !== 'total' || saldoInicialMetodo === 0);
             const esMetodoBolivares = value === 'Pago Móvil' || value === 'Transferencia' || value === 'Punto';
             return (
               <div key={value} className={`glass-panel p-5 rounded-2xl transition-all duration-300 ${sinMovimiento ? 'opacity-60' : ''}`}>
@@ -357,6 +377,11 @@ export default function CajaPage() {
                 <p className="font-cifras font-bold text-2xl text-texto-primario mb-3">
                   ${saldoMetodo.toFixed(2)}
                 </p>
+                {modoSaldo === 'total' && saldoInicialMetodo > 0 && (
+                  <p className="text-[11px] text-texto-secundario -mt-2 mb-3">
+                    Incluye ${saldoInicialMetodo.toFixed(2)} de saldo inicial
+                  </p>
+                )}
                 {esMetodoBolivares && tasaBCV && (
                   <p className="font-cifras font-bold text-lg text-texto-secundario -mt-2 mb-3">
                     Bs. {new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(saldoMetodo * tasaBCV)}
@@ -503,6 +528,9 @@ export default function CajaPage() {
 
       {/* Modales */}
       <ModalRetiro isOpen={modalRetiroOpen} onClose={() => setModalRetiroOpen(false)} onNotify={setToastMessage} />
+      {modalSaldosOpen && (
+        <ModalSaldosIniciales isOpen onClose={() => setModalSaldosOpen(false)} onNotify={setToastMessage} />
+      )}
       <ModalCierre
         key={`${cierreSeleccionado?.id ?? 'nuevo'}-${modalCierreOpen ? 'abierto' : 'cerrado'}`}
         isOpen={modalCierreOpen}
