@@ -181,6 +181,18 @@ describe('TiendaContext - Módulo de Caja', () => {
     expect(datos).toEqual(cierre);
   });
 
+  it('guardarSaldosIniciales persiste el mapa en config/saldos_iniciales', async () => {
+    const tienda = await obtenerTienda();
+
+    await tienda.guardarSaldosIniciales({ Efectivo: 100, Binance: 50 });
+
+    expect(mocks.setDoc).toHaveBeenCalledTimes(1);
+    const [ref, datos] = mocks.setDoc.mock.calls[0];
+    expect(ref).toMatchObject({ tipo: 'doc', coleccion: 'config', id: 'saldos_iniciales' });
+    expect(datos.montos).toEqual({ Efectivo: 100, Binance: 50 });
+    expect(typeof datos.actualizadoEn).toBe('string');
+  });
+
   it('guardarCierre sobrescribe el mismo id (sin duplicar la semana)', async () => {
     const tienda = await obtenerTienda();
 

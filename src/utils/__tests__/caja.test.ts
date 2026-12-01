@@ -8,6 +8,7 @@ import {
   agruparGastosPorMetodo,
   sumarMontos,
   calcularResumenCaja,
+  aplicarSaldosIniciales,
   calcularDiferenciaCierre,
   redondearParaArqueo,
 } from '@/utils/caja';
@@ -202,6 +203,42 @@ describe('calcularResumenCaja', () => {
     const res = calcularResumenCaja([ventaBsIncremento], [], [], LUNES, DOMINGO);
     expect(res.ventas.Punto).toBe(13);
     expect(res.saldo.Punto).toBe(13);
+  });
+});
+
+describe('aplicarSaldosIniciales', () => {
+  it('suma los saldos iniciales por método al saldo y al total', () => {
+    const resumen = calcularResumenCaja(
+      [ventaLegacy('v1', LUNES, 'Efectivo', 100)],
+      [retiro('r1', LUNES, 'Efectivo', 20)],
+      [],
+      LUNES,
+      DOMINGO
+    );
+
+    const res = aplicarSaldosIniciales(resumen, { Efectivo: 50, Binance: 30 });
+
+    expect(res.saldo.Efectivo).toBe(130);
+    expect(res.saldo.Binance).toBe(30);
+    expect(res.saldo.Punto).toBe(0);
+    expect(res.totalSaldo).toBe(160);
+    expect(res.totalVentas).toBe(resumen.totalVentas);
+    expect(res.totalRetiros).toBe(resumen.totalRetiros);
+  });
+
+  it('no modifica el resumen original', () => {
+    const resumen = calcularResumenCaja(
+      [ventaLegacy('v1', LUNES, 'Efectivo', 100)],
+      [],
+      [],
+      LUNES,
+      DOMINGO
+    );
+
+    aplicarSaldosIniciales(resumen, { Efectivo: 25 });
+
+    expect(resumen.saldo.Efectivo).toBe(100);
+    expect(resumen.totalSaldo).toBe(100);
   });
 });
 

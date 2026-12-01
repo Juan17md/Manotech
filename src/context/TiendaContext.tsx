@@ -4,7 +4,7 @@ import { createContext, useContext, useState, useEffect, useCallback } from 'rea
 import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, query, orderBy, runTransaction, setDoc } from 'firebase/firestore';
 import { getAuth, onAuthStateChanged, getIdToken, User } from 'firebase/auth';
 import { db, app } from '@/services/firebase';
-import { Producto, Venta, ItemVenta, GastoOperativo, RolUsuario, Usuario, MetodoPago, RetiroCaja, CierreCaja, esVentaMultiProducto, esMetodoBs, calcularPrecioConIncremento } from '@/types';
+import { Producto, Venta, ItemVenta, GastoOperativo, RolUsuario, Usuario, MetodoPago, RetiroCaja, CierreCaja, MontosPorMetodo, esVentaMultiProducto, esMetodoBs, calcularPrecioConIncremento } from '@/types';
 import { obtenerMensajeError } from '@/utils/errores';
 
 export interface TiendaState {
@@ -33,9 +33,11 @@ export interface TiendaState {
   // Caja
   retiros: RetiroCaja[];
   cierres: CierreCaja[];
+  saldosIniciales: MontosPorMetodo;
   registrarRetiro: (retiro: Omit<RetiroCaja, 'id' | 'fecha'>) => Promise<void>;
   eliminarRetiro: (id: string) => Promise<void>;
   guardarCierre: (cierre: Omit<CierreCaja, 'id'>) => Promise<void>;
+  guardarSaldosIniciales: (saldos: MontosPorMetodo) => Promise<void>;
 
   // Usuarios (solo admin)
   usuarios: Usuario[];
@@ -60,8 +62,8 @@ const defaultState: TiendaState = {
   agregarProducto: async () => {}, actualizarProducto: async () => {}, eliminarProducto: async () => {},
   ventas: [], gastos: [],
   registrarVenta: async () => {}, registrarGasto: async () => {}, anularVenta: async () => {},
-  retiros: [], cierres: [],
-  registrarRetiro: async () => {}, eliminarRetiro: async () => {}, guardarCierre: async () => {},
+  retiros: [], cierres: [], saldosIniciales: {},
+  registrarRetiro: async () => {}, eliminarRetiro: async () => {}, guardarCierre: async () => {}, guardarSaldosIniciales: async () => {},
   usuarios: [], loadingUsuarios: true,
   crearUsuario: async () => ({}), editarUsuario: async () => ({}), cambiarContrasena: async () => ({}), alternarBloqueoUsuario: async () => ({}), actualizarRolUsuario: async () => ({}), eliminarUsuario: async () => ({}),
   tasaBCV: null, fechaTasaBCV: null, loadingTasa: true
@@ -103,6 +105,7 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
   const [gastos, setGastos] = useState<GastoOperativo[]>([]);
   const [retiros, setRetiros] = useState<RetiroCaja[]>([]);
   const [cierres, setCierres] = useState<CierreCaja[]>([]);
+  const [saldosIniciales, setSaldosIniciales] = useState<MontosPorMetodo>({});
   const [loadingProductos, setLoadingProductos] = useState(true);
 
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
@@ -209,8 +212,12 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
       setCierres(docs);
     });
 
+    const unsubSaldosIniciales = onSnapshot(doc(db, 'config', 'saldos_iniciales'), (snapshot) => {
+      setSaldosIniciales(snapshot.exists() ? ((snapshot.data().montos ?? {}) as MontosPorMetodo) : {});
+    });
+
     return () => {
-      unsubProductos(); unsubVentas(); unsubGastos(); unsubRetiros(); unsubCierres();
+      unsubProductos(); unsubVentas(); unsubGastos(); unsubRetiros(); unsubCierres(); unsubSaldosIniciales();
     };
   }, [user]);
 
@@ -412,6 +419,13 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
     await setDoc(doc(db, 'cierres', cierre.semanaInicio), cierre);
   };
 
+  const guardarSaldosIniciales = async (saldos: MontosPorMetodo) => {
+    await setDoc(doc(db, 'config', 'saldos_iniciales'), {
+      montos: saldos,
+      actualizadoEn: new Date().toISOString(),
+    }, { merge: true });
+  };
+
   // 5. Funciones CRUD Usuarios (requieren Admin SDK via API routes)
   const getAuthToken = async (): Promise<string> => {
     const auth = getAuth(app);
@@ -555,7 +569,7 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
       productos, loadingProductos,
       agregarProducto, actualizarProducto, eliminarProducto,
       ventas, gastos, registrarVenta, registrarGasto, anularVenta,
-      retiros, cierres, registrarRetiro, eliminarRetiro, guardarCierre,
+      retiros, cierres, saldosIniciales, registrarRetiro, eliminarRetiro, guardarCierre, guardarSaldosIniciales,
       usuarios, loadingUsuarios,
       crearUsuario, editarUsuario: editarUsuarioFn, cambiarContrasena: cambiarContrasenaFn, alternarBloqueoUsuario, actualizarRolUsuario, eliminarUsuario: eliminarUsuarioFn,
       tasaBCV, fechaTasaBCV, loadingTasa
