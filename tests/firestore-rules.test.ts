@@ -63,6 +63,15 @@ const VENTA_LEGACY = {
   gananciaNeta: 5,
 };
 
+const CLIENTE_VALIDO = {
+  nombre: 'María Pérez',
+  cedula: 'V-12345678',
+  telefono: '0412-1234567',
+  direccion: 'Av. Bolívar',
+  creadoEn: '2026-12-01T10:00:00.000Z',
+  actualizadoEn: '2026-12-01T10:00:00.000Z',
+};
+
 describe.runIf(CON_EMULADOR)('Reglas de Firestore - Módulo de Caja (emulador local)', () => {
   let entorno: RulesTestEnvironment;
   let autenticado: ReturnType<RulesTestEnvironment['authenticatedContext']>;
@@ -178,6 +187,47 @@ describe.runIf(CON_EMULADOR)('Reglas de Firestore - Módulo de Caja (emulador lo
       const ref = autenticado.firestore().collection('cierres').doc('2026-08-24T00:00:00.000Z');
       await expect(
         ref.set({ ...CIERRE_VALIDO, semanaInicio: '2026-08-24T00:00:00.000Z', totalVentas: -1 })
+      ).rejects.toThrow(/permission-denied|PERMISSION_DENIED/);
+    });
+  });
+
+  describe('Clientes', () => {
+    it('permite crear un cliente válido autenticado', async () => {
+      await expect(
+        autenticado.firestore().collection('clientes').doc('cli_V12345678').set(CLIENTE_VALIDO)
+      ).resolves.toBeUndefined();
+    });
+
+    it('permite actualizar los datos de contacto del cliente', async () => {
+      const ref = autenticado.firestore().collection('clientes').doc('cli_V12345678');
+
+      await expect(
+        ref.set({ telefono: '0414-7654321', actualizadoEn: '2026-12-02T10:00:00.000Z' }, { merge: true })
+      ).resolves.toBeUndefined();
+    });
+
+    it('rechaza un cliente sin nombre', async () => {
+      await expect(
+        autenticado.firestore().collection('clientes').doc('cli_sin_nombre').set({
+          ...CLIENTE_VALIDO,
+          nombre: '',
+        })
+      ).rejects.toThrow(/permission-denied|PERMISSION_DENIED/);
+    });
+
+    it('rechaza un cliente sin fechas de control', async () => {
+      const sinFechas: Record<string, unknown> = { ...CLIENTE_VALIDO };
+      delete sinFechas.creadoEn;
+      delete sinFechas.actualizadoEn;
+
+      await expect(
+        autenticado.firestore().collection('clientes').doc('cli_sin_fechas').set(sinFechas)
+      ).rejects.toThrow(/permission-denied|PERMISSION_DENIED/);
+    });
+
+    it('rechaza la escritura anónima en clientes', async () => {
+      await expect(
+        anonimo.firestore().collection('clientes').doc('cli_anonimo').set(CLIENTE_VALIDO)
       ).rejects.toThrow(/permission-denied|PERMISSION_DENIED/);
     });
   });

@@ -11,6 +11,7 @@ const TITULOS_RUTAS: Record<string, { titulo: string; seccion: string }> = {
   '/caja': { titulo: 'Flujo de Caja', seccion: 'Operaciones' },
   '/finanzas': { titulo: 'Métricas Financieras', seccion: 'Analítica' },
   '/historial': { titulo: 'Historial de Operaciones', seccion: 'Analítica' },
+  '/clientes': { titulo: 'Cartera de Clientes', seccion: 'Analítica' },
   '/usuarios': { titulo: 'Gestión de Accesos', seccion: 'Administración' },
 };
 

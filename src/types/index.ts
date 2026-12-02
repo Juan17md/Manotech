@@ -35,6 +35,7 @@ export interface Venta {
   anulada?: boolean;
 
   // Datos del cliente
+  clienteId?: string;
   nombreCliente?: string;
   cedulaCliente?: string;
   telefonoCliente?: string;
@@ -137,6 +138,16 @@ export const obtenerResumenProductos = (v: Venta): string => {
   if (nombres.length <= 2) return nombres.join(' + ');
   return `${nombres[0]} + ${nombres.length - 1} más`;
 };
+
+export interface Cliente {
+  id: string;
+  nombre: string;
+  cedula?: string;
+  telefono?: string;
+  direccion?: string;
+  creadoEn: string;     // ISO String de la primera compra registrada
+  actualizadoEn: string; // ISO String de la última actualización de datos
+}
 
 export type CategoriaGasto = 'Alquiler' | 'Sueldos' | 'Servicios' | 'Publicidad' | 'Reparaciones' | 'Envíos' | 'Suministros' | 'Otros';
 

@@ -272,6 +272,59 @@ describe('TiendaContext - Ventas', () => {
     expect(datosVenta.items[0]).toMatchObject({ cantidadVendida: 2, precioVentaFinal: 15, gananciaNeta: 20 });
   });
 
+  it('registra automáticamente el cliente y lo vincula a la venta', async () => {
+    mockTransaccion(10);
+    const tienda = await obtenerTienda();
+
+    await tienda.registrarVenta({
+      items: [{ productoId: 'p1', nombreProducto: 'Cargador', cantidadVendida: 1, precioVentaFinal: 10 }],
+      metodoPago: 'Efectivo',
+      nombreCliente: 'María Pérez',
+      cedulaCliente: 'V-12.345.678',
+      telefonoCliente: '0412-1234567',
+      direccionCliente: 'Av. Bolívar',
+    });
+
+    const transaccion = (await mocks.runTransaction.mock.results[0].value) as TransaccionSimulada;
+    const llamadaCliente = transaccion.set.mock.calls.find(
+      ([ref]) => (ref as RefSimulada).coleccion === 'clientes'
+    );
+    expect(llamadaCliente).toBeDefined();
+
+    const [refCliente, datosCliente] = llamadaCliente!;
+    expect(refCliente).toMatchObject({ tipo: 'doc', coleccion: 'clientes', id: 'cli_V12345678' });
+    expect(datosCliente).toMatchObject({
+      nombre: 'María Pérez',
+      cedula: 'V-12.345.678',
+      telefono: '0412-1234567',
+      direccion: 'Av. Bolívar',
+    });
+
+    const [, datosVenta] = transaccion.set.mock.calls[0];
+    expect(datosVenta).toMatchObject({
+      clienteId: 'cli_V12345678',
+      nombreCliente: 'María Pérez',
+      cedulaCliente: 'V-12.345.678',
+    });
+  });
+
+  it('usa un nombre de respaldo cuando la venta solo trae cédula', async () => {
+    mockTransaccion(10);
+    const tienda = await obtenerTienda();
+
+    await tienda.registrarVenta({
+      items: [{ productoId: 'p1', nombreProducto: 'Cargador', cantidadVendida: 1, precioVentaFinal: 10 }],
+      metodoPago: 'Efectivo',
+      cedulaCliente: 'V-1',
+    });
+
+    const transaccion = (await mocks.runTransaction.mock.results[0].value) as TransaccionSimulada;
+    const llamadaCliente = transaccion.set.mock.calls.find(
+      ([ref]) => (ref as RefSimulada).coleccion === 'clientes'
+    );
+    expect(llamadaCliente?.[1]).toMatchObject({ nombre: 'Cliente V-1', cedula: 'V-1' });
+  });
+
   it('registrarVenta rechaza cuando el stock no alcanza', async () => {
     mockTransaccion(1);
     const tienda = await obtenerTienda();

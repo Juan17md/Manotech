@@ -24,6 +24,21 @@ service cloud.firestore {
       allow write: if false; // Solo Admin SDK puede escribir
     }
 
+    // 👥 REGLAS PARA CLIENTES (cartera de clientes)
+    match /clientes/{clienteId} {
+      allow read: if isOwner();
+
+      allow create, update: if isOwner()
+        && request.resource.data.keys().hasAll(['nombre', 'creadoEn', 'actualizadoEn'])
+        && request.resource.data.nombre is string
+        && request.resource.data.nombre.size() > 0
+        && request.resource.data.creadoEn is string
+        && request.resource.data.actualizadoEn is string
+        && (!request.resource.data.keys().hasAny(['cedula']) || request.resource.data.cedula is string)
+        && (!request.resource.data.keys().hasAny(['telefono']) || request.resource.data.telefono is string)
+        && (!request.resource.data.keys().hasAny(['direccion']) || request.resource.data.direccion is string);
+    }
+
     // 📦 REGLAS PARA PRODUCTOS
     match /productos/{productoId} {
       allow read: if isOwner();
@@ -66,6 +81,8 @@ service cloud.firestore {
         && (!request.resource.data.keys().hasAny(['totalUSD']) || (request.resource.data.totalUSD is number && request.resource.data.totalUSD >= 0))
         && (!request.resource.data.keys().hasAny(['gananciaNetaTotal']) || (request.resource.data.gananciaNetaTotal is number && request.resource.data.gananciaNetaTotal >= 0))
         && (!request.resource.data.keys().hasAny(['items']) || (request.resource.data.items is list && request.resource.data.items.size() >= 1))
+        // Cliente vinculado (opcional): id determinista del documento en /clientes
+        && (!request.resource.data.keys().hasAny(['clienteId']) || request.resource.data.clienteId is string)
         // Incremento por pago en Bs (opcional): si existe, debe ser numérico y >= 0
         && (!request.resource.data.keys().hasAny(['porcentajeIncremento']) || (request.resource.data.porcentajeIncremento is number && request.resource.data.porcentajeIncremento >= 0))
         && (!request.resource.data.keys().hasAny(['totalConIncremento']) || (request.resource.data.totalConIncremento is number && request.resource.data.totalConIncremento >= 0));
