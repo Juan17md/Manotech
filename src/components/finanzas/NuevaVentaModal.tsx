@@ -352,28 +352,6 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
               <div className="space-y-3 p-4 rounded-2xl border border-borde-sutil/70 bg-fondo-principal/40 backdrop-blur-md">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1 relative">
-                    <label className="text-[11px] font-medium text-texto-secundario">Nombre Completo</label>
-                    <input
-                      type="text"
-                      value={nombreCliente}
-                      onChange={e => handleNombreClienteChange(e.target.value)}
-                      onFocus={() => setCampoSugerencias('nombre')}
-                      onBlur={() => {
-                        window.setTimeout(() => {
-                          setCampoSugerencias(actual => (actual === 'nombre' ? null : actual));
-                        }, 150);
-                      }}
-                      autoComplete="off"
-                      placeholder="Ej. Juan Pérez"
-                      className="w-full bg-fondo-principal/60 border border-borde-sutil rounded-xl px-3 py-2 text-sm text-texto-primario focus:outline-none focus:border-exito transition-all min-h-[40px]"
-                    />
-                    <SugerenciasCliente
-                      clientes={clientesSugeridos}
-                      visible={campoSugerencias === 'nombre'}
-                      onSeleccionar={seleccionarCliente}
-                    />
-                  </div>
-                  <div className="space-y-1 relative">
                     <label className="text-[11px] font-medium text-texto-secundario">Cédula / RIF</label>
                     <input
                       type="text"
@@ -392,6 +370,28 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
                     <SugerenciasCliente
                       clientes={clientesSugeridos}
                       visible={campoSugerencias === 'cedula'}
+                      onSeleccionar={seleccionarCliente}
+                    />
+                  </div>
+                  <div className="space-y-1 relative">
+                    <label className="text-[11px] font-medium text-texto-secundario">Nombre Completo</label>
+                    <input
+                      type="text"
+                      value={nombreCliente}
+                      onChange={e => handleNombreClienteChange(e.target.value)}
+                      onFocus={() => setCampoSugerencias('nombre')}
+                      onBlur={() => {
+                        window.setTimeout(() => {
+                          setCampoSugerencias(actual => (actual === 'nombre' ? null : actual));
+                        }, 150);
+                      }}
+                      autoComplete="off"
+                      placeholder="Ej. Juan Pérez"
+                      className="w-full bg-fondo-principal/60 border border-borde-sutil rounded-xl px-3 py-2 text-sm text-texto-primario focus:outline-none focus:border-exito transition-all min-h-[40px]"
+                    />
+                    <SugerenciasCliente
+                      clientes={clientesSugeridos}
+                      visible={campoSugerencias === 'nombre'}
                       onSeleccionar={seleccionarCliente}
                     />
                   </div>
