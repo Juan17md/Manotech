@@ -4,8 +4,10 @@ import { useState, useMemo, useEffect } from 'react';
 import { useTienda } from '@/context/TiendaContext';
 import { X, ShoppingCart, Search, Plus, Minus, Trash2, Percent } from 'lucide-react';
 import Select from '@/components/shared/Select';
-import { MetodoPago, esMetodoBs, calcularPrecioConIncremento } from '@/types';
+import { MetodoPago, Cliente, esMetodoBs, calcularPrecioConIncremento } from '@/types';
 import { MensajeToast } from '@/components/shared/Toast';
+import { construirResumenClientes, normalizarCedula, normalizarNombre } from '@/utils/clientes';
+import SugerenciasCliente from '@/components/shared/SugerenciasCliente';
 
 interface ItemCarrito {
   productoId: string;
@@ -24,7 +26,7 @@ interface Props {
 }
 
 export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
-  const { productos, registrarVenta, tasaBCV } = useTienda();
+  const { productos, registrarVenta, tasaBCV, clientes, ventas } = useTienda();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [busqueda, setBusqueda] = useState('');
   const [activeTab, setActiveTab] = useState<'Telefonos' | 'Accesorios'>('Telefonos');
@@ -40,6 +42,7 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
   const [cedulaCliente, setCedulaCliente] = useState('');
   const [telefonoCliente, setTelefonoCliente] = useState('');
   const [direccionCliente, setDireccionCliente] = useState('');
+  const [campoSugerencias, setCampoSugerencias] = useState<'nombre' | 'cedula' | null>(null);
 
   // Bloquear scroll de la página de fondo cuando el modal está activo
   useEffect(() => {
@@ -67,6 +70,32 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
       return stockRestante > 0 && matchSearch && matchTab;
     });
   }, [productos, busqueda, activeTab, itemsCarrito]);
+
+  // Cartera disponible para autocompletar: clientes registrados + históricos.
+  const clientesDisponibles = useMemo(
+    () => construirResumenClientes(clientes, ventas).map(resumen => resumen.cliente),
+    [clientes, ventas]
+  );
+
+  const clientesSugeridos = useMemo(() => {
+    if (!campoSugerencias) return [];
+
+    const texto = (campoSugerencias === 'nombre' ? nombreCliente : cedulaCliente).trim();
+    if (texto.length < 2) return [];
+
+    const nombreBuscado = normalizarNombre(texto);
+    const cedulaBuscada = normalizarCedula(texto);
+
+    return clientesDisponibles
+      .filter(cliente => {
+        const coincideNombre =
+          nombreBuscado.length > 0 && normalizarNombre(cliente.nombre).includes(nombreBuscado);
+        const coincideCedula =
+          cedulaBuscada.length > 0 && normalizarCedula(cliente.cedula).includes(cedulaBuscada);
+        return coincideNombre || coincideCedula;
+      })
+      .slice(0, 6);
+  }, [campoSugerencias, nombreCliente, cedulaCliente, clientesDisponibles]);
 
   const totalUSD = useMemo(() => {
     return Math.round(
@@ -160,6 +189,52 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
     setItemsCarrito(prev => prev.filter(i => i.productoId !== productoId));
   };
 
+  const seleccionarCliente = (cliente: Cliente) => {
+    setNombreCliente(cliente.nombre);
+    setCedulaCliente(cliente.cedula || '');
+    setTelefonoCliente(cliente.telefono || '');
+    setDireccionCliente(cliente.direccion || '');
+    setCampoSugerencias(null);
+  };
+
+  const handleNombreClienteChange = (valor: string) => {
+    setNombreCliente(valor);
+    setCampoSugerencias('nombre');
+
+    const nombreBuscado = normalizarNombre(valor);
+    if (nombreBuscado.length < 3) return;
+
+    // Autocompletado inmediato cuando el nombre coincide exactamente.
+    const exacto = clientesDisponibles.find(
+      cliente => normalizarNombre(cliente.nombre) === nombreBuscado
+    );
+
+    if (exacto) {
+      setCedulaCliente(exacto.cedula || '');
+      setTelefonoCliente(exacto.telefono || '');
+      setDireccionCliente(exacto.direccion || '');
+    }
+  };
+
+  const handleCedulaClienteChange = (valor: string) => {
+    setCedulaCliente(valor);
+    setCampoSugerencias('cedula');
+
+    const cedulaBuscada = normalizarCedula(valor);
+    if (cedulaBuscada.length < 3) return;
+
+    // La cédula es el identificador principal: al coincidir, se completa todo.
+    const exacto = clientesDisponibles.find(
+      cliente => normalizarCedula(cliente.cedula) === cedulaBuscada
+    );
+
+    if (exacto) {
+      setNombreCliente(exacto.nombre);
+      setTelefonoCliente(exacto.telefono || '');
+      setDireccionCliente(exacto.direccion || '');
+    }
+  };
+
   const resetearFormulario = () => {
     setItemsCarrito([]);
     setBusqueda('');
@@ -168,6 +243,7 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
     setCedulaCliente('');
     setTelefonoCliente('');
     setDireccionCliente('');
+    setCampoSugerencias(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -269,27 +345,54 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
             {/* ===== COLUMNA IZQUIERDA: Datos del Cliente + Método de Pago ===== */}
             <div className="space-y-4 md:col-span-5 xl:col-span-4 order-1 md:order-1">
               <p className="text-xs font-bold text-texto-secundario uppercase tracking-wider">Información del Cliente</p>
+              <p className="text-[11px] text-texto-secundario -mt-2">
+                Escribe el nombre o la cédula para autocompletar los datos de un cliente registrado.
+              </p>
 
               <div className="space-y-3 p-4 rounded-2xl border border-borde-sutil/70 bg-fondo-principal/40 backdrop-blur-md">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-texto-secundario">Nombre Completo</label>
-                    <input
-                      type="text"
-                      value={nombreCliente}
-                      onChange={e => setNombreCliente(e.target.value)}
-                      placeholder="Ej. Juan Pérez"
-                      className="w-full bg-fondo-principal/60 border border-borde-sutil rounded-xl px-3 py-2 text-sm text-texto-primario focus:outline-none focus:border-exito transition-all min-h-[40px]"
-                    />
-                  </div>
-                  <div className="space-y-1">
+                  <div className="space-y-1 relative">
                     <label className="text-[11px] font-medium text-texto-secundario">Cédula / RIF</label>
                     <input
                       type="text"
                       value={cedulaCliente}
-                      onChange={e => setCedulaCliente(e.target.value)}
+                      onChange={e => handleCedulaClienteChange(e.target.value)}
+                      onFocus={() => setCampoSugerencias('cedula')}
+                      onBlur={() => {
+                        window.setTimeout(() => {
+                          setCampoSugerencias(actual => (actual === 'cedula' ? null : actual));
+                        }, 150);
+                      }}
+                      autoComplete="off"
                       placeholder="Ej. V-12345678"
                       className="w-full bg-fondo-principal/60 border border-borde-sutil rounded-xl px-3 py-2 text-sm text-texto-primario focus:outline-none focus:border-exito transition-all min-h-[40px]"
+                    />
+                    <SugerenciasCliente
+                      clientes={clientesSugeridos}
+                      visible={campoSugerencias === 'cedula'}
+                      onSeleccionar={seleccionarCliente}
+                    />
+                  </div>
+                  <div className="space-y-1 relative">
+                    <label className="text-[11px] font-medium text-texto-secundario">Nombre Completo</label>
+                    <input
+                      type="text"
+                      value={nombreCliente}
+                      onChange={e => handleNombreClienteChange(e.target.value)}
+                      onFocus={() => setCampoSugerencias('nombre')}
+                      onBlur={() => {
+                        window.setTimeout(() => {
+                          setCampoSugerencias(actual => (actual === 'nombre' ? null : actual));
+                        }, 150);
+                      }}
+                      autoComplete="off"
+                      placeholder="Ej. Juan Pérez"
+                      className="w-full bg-fondo-principal/60 border border-borde-sutil rounded-xl px-3 py-2 text-sm text-texto-primario focus:outline-none focus:border-exito transition-all min-h-[40px]"
+                    />
+                    <SugerenciasCliente
+                      clientes={clientesSugeridos}
+                      visible={campoSugerencias === 'nombre'}
+                      onSeleccionar={seleccionarCliente}
                     />
                   </div>
                 </div>

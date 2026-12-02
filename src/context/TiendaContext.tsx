@@ -4,8 +4,9 @@ import { createContext, useContext, useState, useEffect, useCallback } from 'rea
 import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, query, orderBy, runTransaction, setDoc } from 'firebase/firestore';
 import { getAuth, onAuthStateChanged, getIdToken, User } from 'firebase/auth';
 import { db, app } from '@/services/firebase';
-import { Producto, Venta, ItemVenta, GastoOperativo, RolUsuario, Usuario, MetodoPago, RetiroCaja, CierreCaja, MontosPorMetodo, esVentaMultiProducto, esMetodoBs, calcularPrecioConIncremento } from '@/types';
+import { Producto, Venta, ItemVenta, GastoOperativo, RolUsuario, Usuario, MetodoPago, RetiroCaja, CierreCaja, MontosPorMetodo, Cliente, esVentaMultiProducto, esMetodoBs, calcularPrecioConIncremento } from '@/types';
 import { obtenerMensajeError } from '@/utils/errores';
+import { construirDatosCliente } from '@/utils/clientes';
 
 export interface TiendaState {
   isOffline: boolean;
@@ -29,6 +30,9 @@ export interface TiendaState {
   registrarVenta: (payload: NuevaVentaPayload) => Promise<void>;
   registrarGasto: (gasto: Omit<GastoOperativo, 'id' | 'fecha'>) => Promise<void>;
   anularVenta: (id: string) => Promise<void>;
+
+  // Cartera de clientes
+  clientes: Cliente[];
 
   // Caja
   retiros: RetiroCaja[];
@@ -62,6 +66,7 @@ const defaultState: TiendaState = {
   agregarProducto: async () => {}, actualizarProducto: async () => {}, eliminarProducto: async () => {},
   ventas: [], gastos: [],
   registrarVenta: async () => {}, registrarGasto: async () => {}, anularVenta: async () => {},
+  clientes: [],
   retiros: [], cierres: [], saldosIniciales: {},
   registrarRetiro: async () => {}, eliminarRetiro: async () => {}, guardarCierre: async () => {}, guardarSaldosIniciales: async () => {},
   usuarios: [], loadingUsuarios: true,
@@ -102,6 +107,7 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
   
   const [productos, setProductos] = useState<Producto[]>([]);
   const [ventas, setVentas] = useState<Venta[]>([]);
+  const [clientes, setClientes] = useState<Cliente[]>([]);
   const [gastos, setGastos] = useState<GastoOperativo[]>([]);
   const [retiros, setRetiros] = useState<RetiroCaja[]>([]);
   const [cierres, setCierres] = useState<CierreCaja[]>([]);
@@ -182,6 +188,10 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
       setVentas(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as Venta[]);
     });
 
+    const unsubClientes = onSnapshot(query(collection(db, 'clientes'), orderBy('nombre', 'asc')), (snapshot) => {
+      setClientes(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as Cliente[]);
+    });
+
     const unsubGastos = onSnapshot(collection(db, 'gastos'), (snapshot) => {
       const docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as GastoOperativo[];
       docs.sort((a, b) => {
@@ -217,7 +227,7 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
     });
 
     return () => {
-      unsubProductos(); unsubVentas(); unsubGastos(); unsubRetiros(); unsubCierres(); unsubSaldosIniciales();
+      unsubProductos(); unsubVentas(); unsubClientes(); unsubGastos(); unsubRetiros(); unsubCierres(); unsubSaldosIniciales();
     };
   }, [user]);
 
@@ -269,6 +279,18 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
         productoDocs.push({ ref: productoRef, data: prodDoc.data(), item });
       }
 
+      // Fase 1.1: Leer el cliente existente (si la venta trae nombre o cédula).
+      // Todas las lecturas deben ocurrir antes de la primera escritura.
+      const datosCliente = construirDatosCliente(payload);
+      let clienteRef: ReturnType<typeof doc> | null = null;
+      let clienteExistente: Partial<Cliente> = {};
+
+      if (datosCliente) {
+        clienteRef = doc(db, 'clientes', datosCliente.id);
+        const clienteDoc = await transaction.get(clienteRef);
+        clienteExistente = clienteDoc.exists() ? (clienteDoc.data() as Partial<Cliente>) : {};
+      }
+
       // Fase 2: Decrementar stock de cada producto
       for (const { ref, data, item } of productoDocs) {
         transaction.update(ref, { stockActual: (data.stockActual || 0) - item.cantidadVendida });
@@ -318,6 +340,17 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
           ) / 100
         : undefined;
 
+      // Datos finales del cliente: se completan con lo ya registrado cuando
+      // el formulario solo trae cédula o cuando algún campo quedó vacío.
+      const nombreClienteFinal =
+        datosCliente?.nombre ||
+        clienteExistente.nombre ||
+        (datosCliente?.cedula ? `Cliente ${datosCliente.cedula}` : undefined);
+      const cedulaClienteFinal = datosCliente?.cedula || clienteExistente.cedula;
+      const telefonoClienteFinal = datosCliente?.telefono || clienteExistente.telefono;
+      const direccionClienteFinal = datosCliente?.direccion || clienteExistente.direccion;
+      const clienteIdFinal = datosCliente?.id;
+
       // Fase 5: Crear documento de venta
       const primerItem = itemsConGanancia[0];
       const nuevaVentaRef = doc(collection(db, 'ventas'));
@@ -343,11 +376,25 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
         ...(totalConIncremento != null && { totalConIncremento }),
 
         // Datos del cliente
-        ...(payload.nombreCliente && { nombreCliente: payload.nombreCliente }),
-        ...(payload.cedulaCliente && { cedulaCliente: payload.cedulaCliente }),
-        ...(payload.telefonoCliente && { telefonoCliente: payload.telefonoCliente }),
-        ...(payload.direccionCliente && { direccionCliente: payload.direccionCliente }),
+        ...(clienteIdFinal && { clienteId: clienteIdFinal }),
+        ...(nombreClienteFinal && { nombreCliente: nombreClienteFinal }),
+        ...(cedulaClienteFinal && { cedulaCliente: cedulaClienteFinal }),
+        ...(telefonoClienteFinal && { telefonoCliente: telefonoClienteFinal }),
+        ...(direccionClienteFinal && { direccionCliente: direccionClienteFinal }),
       });
+
+      // Fase 6: Registrar o actualizar automáticamente al cliente en la cartera.
+      if (clienteRef && datosCliente) {
+        const ahora = new Date().toISOString();
+        transaction.set(clienteRef, {
+          nombre: nombreClienteFinal || `Cliente ${datosCliente.cedula ?? ''}`.trim(),
+          ...(cedulaClienteFinal && { cedula: cedulaClienteFinal }),
+          ...(telefonoClienteFinal && { telefono: telefonoClienteFinal }),
+          ...(direccionClienteFinal && { direccion: direccionClienteFinal }),
+          creadoEn: clienteExistente.creadoEn || ahora,
+          actualizadoEn: ahora,
+        }, { merge: true });
+      }
     });
   };
 
@@ -569,6 +616,7 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
       productos, loadingProductos,
       agregarProducto, actualizarProducto, eliminarProducto,
       ventas, gastos, registrarVenta, registrarGasto, anularVenta,
+      clientes,
       retiros, cierres, saldosIniciales, registrarRetiro, eliminarRetiro, guardarCierre, guardarSaldosIniciales,
       usuarios, loadingUsuarios,
       crearUsuario, editarUsuario: editarUsuarioFn, cambiarContrasena: cambiarContrasenaFn, alternarBloqueoUsuario, actualizarRolUsuario, eliminarUsuario: eliminarUsuarioFn,

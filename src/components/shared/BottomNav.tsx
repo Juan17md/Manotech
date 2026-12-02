@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, PackageSearch, CircleDollarSign, History, Users, Wallet } from 'lucide-react';
+import { LayoutDashboard, PackageSearch, CircleDollarSign, History, Users, Wallet, UserRound } from 'lucide-react';
 import { useTienda } from '@/context/TiendaContext';
 
 const navItems = [
@@ -10,6 +10,7 @@ const navItems = [
   { href: '/inventario', label: 'Stock', icon: PackageSearch },
   { href: '/dashboard', label: 'Inicio', icon: LayoutDashboard },
   { href: '/finanzas', label: 'Finanzas', icon: CircleDollarSign },
+  { href: '/clientes', label: 'Clientes', icon: UserRound },
   { href: '/historial', label: 'Historial', icon: History },
 ];
 
