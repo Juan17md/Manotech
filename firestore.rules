@@ -85,7 +85,11 @@ service cloud.firestore {
         && (!request.resource.data.keys().hasAny(['clienteId']) || request.resource.data.clienteId is string)
         // Incremento por pago en Bs (opcional): si existe, debe ser numérico y >= 0
         && (!request.resource.data.keys().hasAny(['porcentajeIncremento']) || (request.resource.data.porcentajeIncremento is number && request.resource.data.porcentajeIncremento >= 0))
-        && (!request.resource.data.keys().hasAny(['totalConIncremento']) || (request.resource.data.totalConIncremento is number && request.resource.data.totalConIncremento >= 0));
+        && (!request.resource.data.keys().hasAny(['totalConIncremento']) || (request.resource.data.totalConIncremento is number && request.resource.data.totalConIncremento >= 0))
+        // Pago dividido (opcional): entre 1 y 6 porciones
+        && (!request.resource.data.keys().hasAny(['pagos']) || (request.resource.data.pagos is list && request.resource.data.pagos.size() >= 1 && request.resource.data.pagos.size() <= 6))
+        && (!request.resource.data.keys().hasAny(['esPagoMixto']) || request.resource.data.esPagoMixto is bool)
+        && (!request.resource.data.keys().hasAny(['tasaBCV']) || (request.resource.data.tasaBCV is number && request.resource.data.tasaBCV > 0));
     }
 
     // 📉 REGLAS PARA GASTOS

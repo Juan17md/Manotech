@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { Producto, Venta, GastoOperativo, CierreCaja, esVentaMultiProducto, obtenerTotalVentaCobrada, obtenerIncrementoVenta, obtenerGananciaVentaConIncremento } from '@/types';
+import { Producto, Venta, GastoOperativo, CierreCaja, esVentaMultiProducto, obtenerTotalVenta, obtenerTotalVentaCobrada, obtenerIncrementoVenta, obtenerGananciaVentaConIncremento, obtenerDesglosePagoVenta } from '@/types';
 import { obtenerDescripcionGasto } from '@/utils/gastos';
 import { METODOS_PAGO } from '@/utils/caja';
 
@@ -259,9 +259,11 @@ export const exportarVentasExcel = async (
       precioUnitario: number,
       totalUSD: number,
       gananciaNeta: number,
-      incremento: number
+      incremento: number,
+      totalBSOverride?: number,
+      metodoTexto?: string
     ) => {
-      const totalBS = totalUSD * tasa;
+      const totalBS = totalBSOverride ?? totalUSD * tasa;
 
       if (!esAnulada) {
         totalUnidades += cantidad;
@@ -282,7 +284,7 @@ export const exportarVentasExcel = async (
         totalUSD: totalUSD,
         totalBS: totalBS,
         gananciaNeta: gananciaNeta,
-        metodoPago: v.metodoPago,
+        metodoPago: metodoTexto ?? v.metodoPago,
         estado: esAnulada ? 'ANULADA' : 'COMPLETADA',
       });
 
@@ -307,7 +309,34 @@ export const exportarVentasExcel = async (
     };
 
     if (esVentaMultiProducto(v)) {
+      const tieneDesglose = (v.pagos?.length ?? 0) > 0;
+      const totalBaseVenta = obtenerTotalVenta(v);
+      const incrementoVenta = obtenerIncrementoVenta(v);
+      const totalBsVenta = (v.pagos ?? []).reduce((acc, pago) => acc + (pago.montoBs ?? 0), 0);
+      const desglosePago = tieneDesglose ? obtenerDesglosePagoVenta(v) : undefined;
+
       v.items!.forEach((item) => {
+        if (tieneDesglose) {
+          // En ventas nuevas el incremento vive en los pagos, no en el item:
+          // se prorratea por fila para conservar los totales del reporte.
+          const baseItem = Math.round(item.precioVentaFinal * item.cantidadVendida * 100) / 100;
+          const proporcion = totalBaseVenta > 0 ? baseItem / totalBaseVenta : 0;
+          const incrementoItem = Math.round(incrementoVenta * proporcion * 100) / 100;
+          const totalItem = Math.round((baseItem + incrementoItem) * 100) / 100;
+          const gananciaItem = Math.round((item.gananciaNeta + incrementoItem) * 100) / 100;
+          procesarFila(
+            item.nombreProducto,
+            item.cantidadVendida,
+            item.precioVentaFinal,
+            totalItem,
+            gananciaItem,
+            incrementoItem,
+            Math.round(totalBsVenta * proporcion * 100) / 100,
+            desglosePago
+          );
+          return;
+        }
+
         const precioUnitario = item.precioConIncremento ?? item.precioVentaFinal;
         const totalItem = Math.round(precioUnitario * item.cantidadVendida * 100) / 100;
         const incrementoItem = Math.round((precioUnitario - item.precioVentaFinal) * item.cantidadVendida * 100) / 100;
@@ -324,13 +353,16 @@ export const exportarVentasExcel = async (
     } else {
       const cantidad = v.cantidadVendida || 1;
       const totalCobrado = obtenerTotalVentaCobrada(v);
+      const totalBsVenta = (v.pagos ?? []).reduce((acc, pago) => acc + (pago.montoBs ?? 0), 0);
       procesarFila(
         v.nombreProducto,
         cantidad,
         totalCobrado / cantidad,
         totalCobrado,
         obtenerGananciaVentaConIncremento(v),
-        obtenerIncrementoVenta(v)
+        obtenerIncrementoVenta(v),
+        (v.pagos?.length ?? 0) > 0 ? totalBsVenta : undefined,
+        (v.pagos?.length ?? 0) > 0 ? obtenerDesglosePagoVenta(v) : undefined
       );
     }
   });
@@ -517,11 +549,32 @@ export const exportarReporteFinancieroExcel = async (
   aplicarEstilosEncabezado(wsVentas);
 
   ventasValidas.forEach((v) => {
+    const tieneDesglose = (v.pagos?.length ?? 0) > 0;
+    const desglosePago = tieneDesglose ? obtenerDesglosePagoVenta(v) : v.metodoPago;
+    const totalBaseVenta = obtenerTotalVenta(v);
+    const incrementoVenta = obtenerIncrementoVenta(v);
+
     if (esVentaMultiProducto(v)) {
       v.items!.forEach((item) => {
-        const precioUnitario = item.precioConIncremento ?? item.precioVentaFinal;
-        const totalUSD = Math.round(precioUnitario * item.cantidadVendida * 100) / 100;
-        const incremento = Math.round((precioUnitario - item.precioVentaFinal) * item.cantidadVendida * 100) / 100;
+        let precioUnitario: number;
+        let totalUSD: number;
+        let incremento: number;
+        let ganancia: number;
+
+        if (tieneDesglose) {
+          const baseItem = Math.round(item.precioVentaFinal * item.cantidadVendida * 100) / 100;
+          const proporcion = totalBaseVenta > 0 ? baseItem / totalBaseVenta : 0;
+          incremento = Math.round(incrementoVenta * proporcion * 100) / 100;
+          precioUnitario = item.precioVentaFinal;
+          totalUSD = Math.round((baseItem + incremento) * 100) / 100;
+          ganancia = Math.round((item.gananciaNeta + incremento) * 100) / 100;
+        } else {
+          precioUnitario = item.precioConIncremento ?? item.precioVentaFinal;
+          totalUSD = Math.round(precioUnitario * item.cantidadVendida * 100) / 100;
+          incremento = Math.round((precioUnitario - item.precioVentaFinal) * item.cantidadVendida * 100) / 100;
+          ganancia = Math.round((item.gananciaNeta + incremento) * 100) / 100;
+        }
+
         const r = wsVentas.addRow({
           id: v.id ? `#${v.id.slice(-6).toUpperCase()}` : 'N/A',
           fecha: formatearFechaExcel(v.fecha),
@@ -531,8 +584,8 @@ export const exportarReporteFinancieroExcel = async (
           precio: precioUnitario,
           incremento: incremento,
           totalUSD: totalUSD,
-          ganancia: Math.round((item.gananciaNeta + incremento) * 100) / 100,
-          metodo: v.metodoPago,
+          ganancia: ganancia,
+          metodo: desglosePago,
         });
         r.getCell('precio').numFmt = '"$"#,##0.00';
         r.getCell('incremento').numFmt = '"$"#,##0.00';
@@ -552,7 +605,7 @@ export const exportarReporteFinancieroExcel = async (
         incremento: obtenerIncrementoVenta(v),
         totalUSD: totalCobrado,
         ganancia: obtenerGananciaVentaConIncremento(v),
-        metodo: v.metodoPago,
+        metodo: desglosePago,
       });
       r.getCell('precio').numFmt = '"$"#,##0.00';
       r.getCell('incremento').numFmt = '"$"#,##0.00';

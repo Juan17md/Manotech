@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useTienda } from '@/context/TiendaContext';
 import { Search, ReceiptText, Receipt, Calendar, ChevronLeft, ChevronRight, ArrowRightLeft, TrendingDown, ShoppingCart, Ban, Eye } from 'lucide-react';
-import { obtenerTotalVentaCobrada, obtenerIncrementoVenta, obtenerCantidadTotal, obtenerResumenProductos, Venta } from '@/types';
+import { obtenerTotalVentaCobrada, obtenerIncrementoVenta, obtenerCantidadTotal, obtenerResumenProductos, obtenerEtiquetaPagoVenta, obtenerDesglosePagoVenta, obtenerPagosVenta, Venta } from '@/types';
 import DetalleVentaModal from '@/components/finanzas/DetalleVentaModal';
 import BotonExportar from '@/components/shared/BotonExportar';
 import { exportarVentasExcel, exportarGastosExcel } from '@/utils/exportExcel';
@@ -94,6 +94,7 @@ export default function HistorialPage() {
     const term = searchTerm.toLowerCase();
     return resumen.includes(term) ||
       v.metodoPago.toLowerCase().includes(term) ||
+      obtenerPagosVenta(v).some(pago => pago.metodoPago.toLowerCase().includes(term)) ||
       (v.nombreCliente || '').toLowerCase().includes(term) ||
       (v.cedulaCliente || '').toLowerCase().includes(term);
   });
@@ -218,7 +219,7 @@ export default function HistorialPage() {
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-[11px] sm:text-xs text-texto-secundario">
                           <span className="flex items-center gap-1 whitespace-nowrap"><Calendar size={10} /> {formatearFecha(venta.fecha)}</span>
                           <span className="hidden sm:inline">•</span>
-                          <span className="flex items-center gap-1 whitespace-nowrap"><ArrowRightLeft size={10} /> {venta.metodoPago}</span>
+                          <span className="flex items-center gap-1 whitespace-nowrap"><ArrowRightLeft size={10} /> {obtenerEtiquetaPagoVenta(venta)}</span>
                           {venta.anulada && (
                             <>
                               <span className="hidden sm:inline">•</span>
@@ -348,10 +349,18 @@ export default function HistorialPage() {
                             {formatearFecha(venta.fecha)}
                           </td>
                           <td className="py-3.5 px-4 whitespace-nowrap">
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-superficie-hover border border-borde-sutil text-xs font-medium text-texto-primario">
+                            <span
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-superficie-hover border border-borde-sutil text-xs font-medium text-texto-primario"
+                              title={obtenerDesglosePagoVenta(venta)}
+                            >
                               <ArrowRightLeft size={12} className="text-exito" />
-                              {venta.metodoPago}
+                              {obtenerEtiquetaPagoVenta(venta)}
                             </span>
+                            {(venta.pagos?.length ?? 0) > 1 && (
+                              <p className="text-[10px] text-texto-secundario mt-1 max-w-[240px] truncate">
+                                {obtenerDesglosePagoVenta(venta)}
+                              </p>
+                            )}
                           </td>
                           <td className="py-3.5 px-4 text-center font-cifras font-bold text-texto-primario">
                             {obtenerCantidadTotal(venta)} und.

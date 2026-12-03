@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { useTienda } from '@/context/TiendaContext';
 import { X, ShoppingCart, Search, Plus, Minus, Trash2, Percent } from 'lucide-react';
 import Select from '@/components/shared/Select';
@@ -14,10 +14,34 @@ interface ItemCarrito {
   nombreProducto: string;
   cantidadVendida: number;
   precioVentaFinal: number;
-  porcentajeIncremento: number;
   stockDisponible: number;
   precioSugerido: number;
 }
+
+type ModoPago = 'unico' | 'dividido';
+
+interface PorcionPago {
+  id: string;
+  metodoPago: MetodoPago;
+  montoUSD: number;
+  porcentajeIncremento: number;
+}
+
+const OPCIONES_METODO_PAGO = [
+  { value: 'Efectivo', label: 'Efectivo ($)' },
+  { value: 'Punto', label: 'Punto de Venta (BS)' },
+  { value: 'Pago Móvil', label: 'Pago Móvil' },
+  { value: 'Transferencia', label: 'Transferencia Bancaria' },
+  { value: 'Zelle', label: 'Zelle' },
+  { value: 'Binance', label: 'Binance (USDT)' },
+];
+
+const FORMATO_BS = new Intl.NumberFormat('es-VE', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+const redondear = (valor: number): number => Math.round(valor * 100) / 100;
 
 interface Props {
   isOpen: boolean;
@@ -34,8 +58,14 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
   // Carrito
   const [itemsCarrito, setItemsCarrito] = useState<ItemCarrito[]>([]);
 
-  // Método de pago
+  // Pago
+  const [modoPago, setModoPago] = useState<ModoPago>('unico');
   const [metodoPago, setMetodoPago] = useState<MetodoPago>('Efectivo');
+  const [incrementoUnico, setIncrementoUnico] = useState(0);
+  const [pagosDivididos, setPagosDivididos] = useState<PorcionPago[]>([
+    { id: 'pago-0', metodoPago: 'Efectivo', montoUSD: 0, porcentajeIncremento: 0 },
+  ]);
+  const siguienteIdPago = useRef(1);
 
   // Datos del cliente
   const [nombreCliente, setNombreCliente] = useState('');
@@ -43,6 +73,13 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
   const [telefonoCliente, setTelefonoCliente] = useState('');
   const [direccionCliente, setDireccionCliente] = useState('');
   const [campoSugerencias, setCampoSugerencias] = useState<'nombre' | 'cedula' | null>(null);
+
+  const crearPorcion = (metodo: MetodoPago, montoUSD: number): PorcionPago => ({
+    id: `pago-${siguienteIdPago.current++}`,
+    metodoPago: metodo,
+    montoUSD,
+    porcentajeIncremento: 0,
+  });
 
   // Bloquear scroll de la página de fondo cuando el modal está activo
   useEffect(() => {
@@ -97,25 +134,71 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
       .slice(0, 6);
   }, [campoSugerencias, nombreCliente, cedulaCliente, clientesDisponibles]);
 
-  const totalUSD = useMemo(() => {
-    return Math.round(
-      itemsCarrito.reduce((acc, item) => acc + item.precioVentaFinal * item.cantidadVendida, 0) * 100
-    ) / 100;
-  }, [itemsCarrito]);
+  const totalUSD = useMemo(
+    () =>
+      redondear(
+        itemsCarrito.reduce(
+          (acc, item) => acc + item.precioVentaFinal * item.cantidadVendida,
+          0
+        )
+      ),
+    [itemsCarrito]
+  );
 
-  // Determinar si el método de pago es en Bs y calcular el total con incremento individual por producto
-  const esEnBs = esMetodoBs(metodoPago);
-  const totalConIncremento = useMemo(() => {
-    if (!esEnBs) return totalUSD;
-    return Math.round(
-      itemsCarrito.reduce((acc, item) => {
-        const precioUnitario = calcularPrecioConIncremento(item.precioVentaFinal, item.porcentajeIncremento);
-        return acc + precioUnitario * item.cantidadVendida;
-      }, 0) * 100
-    ) / 100;
-  }, [itemsCarrito, totalUSD, esEnBs]);
+  // Cuando el pago dividido arranca con una sola porción en cero, se sincroniza con el total
+  // desde `cambiarModoPago` para evitar setState dentro de un efecto.
 
-  const hayIncrementoAplicado = esEnBs && totalConIncremento > totalUSD;
+  const pagosActuales: PorcionPago[] =
+    modoPago === 'unico'
+      ? [
+          {
+            id: 'pago-unico',
+            metodoPago,
+            montoUSD: totalUSD,
+            porcentajeIncremento: esMetodoBs(metodoPago) ? incrementoUnico : 0,
+          },
+        ]
+      : pagosDivididos;
+
+  const totalConIncremento = redondear(
+    pagosActuales.reduce(
+      (acc, pago) =>
+        acc +
+        calcularPrecioConIncremento(
+          pago.montoUSD,
+          esMetodoBs(pago.metodoPago) ? pago.porcentajeIncremento : 0
+        ),
+      0
+    )
+  );
+
+  const totalIncremento = redondear(totalConIncremento - totalUSD);
+  const sumaPagos = redondear(pagosDivididos.reduce((acc, pago) => acc + pago.montoUSD, 0));
+  const restante = redondear(totalUSD - sumaPagos);
+  const hayPagoBs = pagosActuales.some(pago => esMetodoBs(pago.metodoPago));
+  const tasaDisponible = tasaBCV != null && tasaBCV > 0;
+
+  const totalBsPorciones =
+    tasaDisponible
+      ? redondear(
+          pagosActuales
+            .filter(pago => esMetodoBs(pago.metodoPago))
+            .reduce(
+              (acc, pago) =>
+                acc + calcularPrecioConIncremento(pago.montoUSD, pago.porcentajeIncremento),
+              0
+            ) * tasaBCV
+        )
+      : 0;
+
+  const cuadreValido = modoPago === 'unico' || Math.abs(restante) <= 0.01;
+  const porcionesValidas = pagosActuales.every(pago => pago.montoUSD > 0);
+  const puedeRegistrar =
+    itemsCarrito.length > 0 &&
+    cuadreValido &&
+    porcionesValidas &&
+    (!hayPagoBs || tasaDisponible) &&
+    !isSubmitting;
 
   const agregarAlCarrito = (productoId: string) => {
     const producto = productos.find(p => p.id === productoId);
@@ -138,7 +221,6 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
           nombreProducto: producto.nombre,
           cantidadVendida: 1,
           precioVentaFinal: producto.precioVenta,
-          porcentajeIncremento: 0,
           stockDisponible: producto.stockActual,
           precioSugerido: producto.precioVenta,
         },
@@ -166,23 +248,51 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
     );
   };
 
-  const actualizarIncrementoItem = (productoId: string, nuevoIncremento: string) => {
-    const valor = nuevoIncremento === '' ? 0 : Math.max(0, Number(nuevoIncremento));
-    if (Number.isNaN(valor)) return;
-    setItemsCarrito(prev =>
-      prev.map(i =>
-        i.productoId === productoId
-          ? { ...i, porcentajeIncremento: valor }
-          : i
-      )
+  const cambiarMetodoPago = (nuevoMetodo: MetodoPago) => {
+    setMetodoPago(nuevoMetodo);
+    if (!esMetodoBs(nuevoMetodo)) setIncrementoUnico(0);
+  };
+
+  const cambiarModoPago = (nuevoModo: ModoPago) => {
+    setModoPago(nuevoModo);
+    if (nuevoModo === 'dividido' && pagosDivididos.length === 1 && pagosDivididos[0].montoUSD === 0) {
+      setPagosDivididos([crearPorcion(metodoPago, totalUSD)]);
+    }
+  };
+
+  const actualizarPorcion = (id: string, cambios: Partial<PorcionPago>) => {
+    setPagosDivididos(prev =>
+      prev.map(pago => (pago.id === id ? { ...pago, ...cambios } : pago))
     );
   };
 
-  const cambiarMetodoPago = (nuevoMetodo: MetodoPago) => {
-    setMetodoPago(nuevoMetodo);
-    if (!esMetodoBs(nuevoMetodo)) {
-      setItemsCarrito(prev => prev.map(i => ({ ...i, porcentajeIncremento: 0 })));
+  const cambiarMetodoPorcion = (id: string, nuevoMetodo: MetodoPago) => {
+    actualizarPorcion(id, {
+      metodoPago: nuevoMetodo,
+      ...(esMetodoBs(nuevoMetodo) ? {} : { porcentajeIncremento: 0 }),
+    });
+  };
+
+  const agregarPorcion = () => {
+    if (pagosDivididos.length >= 6) {
+      onNotify?.({ title: 'Máximo 6 porciones de pago', type: 'error' });
+      return;
     }
+    const restanteActual = Math.max(0, redondear(totalUSD - sumaPagos));
+    setPagosDivididos(prev => [...prev, crearPorcion('Efectivo', restanteActual)]);
+  };
+
+  const eliminarPorcion = (id: string) => {
+    setPagosDivididos(prev =>
+      prev.length > 1 ? prev.filter(pago => pago.id !== id) : prev
+    );
+  };
+
+  const limpiarCarrito = () => {
+    setItemsCarrito([]);
+    setPagosDivididos([
+      { id: 'pago-0', metodoPago: 'Efectivo', montoUSD: 0, porcentajeIncremento: 0 },
+    ]);
   };
 
   const eliminarDelCarrito = (productoId: string) => {
@@ -238,7 +348,13 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
   const resetearFormulario = () => {
     setItemsCarrito([]);
     setBusqueda('');
+    setModoPago('unico');
     setMetodoPago('Efectivo');
+    setIncrementoUnico(0);
+    setPagosDivididos([
+      { id: 'pago-0', metodoPago: 'Efectivo', montoUSD: 0, porcentajeIncremento: 0 },
+    ]);
+    siguienteIdPago.current = 1;
     setNombreCliente('');
     setCedulaCliente('');
     setTelefonoCliente('');
@@ -250,19 +366,49 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
     e.preventDefault();
     if (itemsCarrito.length === 0) return;
 
+    if (modoPago === 'dividido' && Math.abs(restante) > 0.01) {
+      onNotify?.({
+        title: `Faltan $${restante.toFixed(2)} por asignar en los pagos`,
+        type: 'error',
+      });
+      return;
+    }
+
+    if (hayPagoBs && !tasaDisponible) {
+      onNotify?.({ title: 'No hay tasa BCV disponible para pagos en Bs', type: 'error' });
+      return;
+    }
+
     setIsSubmitting(true);
     try {
+      const pagosParaEnviar =
+        modoPago === 'unico'
+          ? [
+              {
+                metodoPago,
+                montoUSD: totalUSD,
+                ...(esMetodoBs(metodoPago) &&
+                  incrementoUnico > 0 && { porcentajeIncremento: incrementoUnico }),
+              },
+            ]
+          : pagosDivididos.map(pago => ({
+              metodoPago: pago.metodoPago,
+              montoUSD: pago.montoUSD,
+              ...(esMetodoBs(pago.metodoPago) &&
+                pago.porcentajeIncremento > 0 && {
+                  porcentajeIncremento: pago.porcentajeIncremento,
+                }),
+            }));
+
       await registrarVenta({
         items: itemsCarrito.map(i => ({
           productoId: i.productoId,
           nombreProducto: i.nombreProducto,
           cantidadVendida: i.cantidadVendida,
           precioVentaFinal: i.precioVentaFinal,
-          ...(esEnBs && i.porcentajeIncremento > 0 && {
-            porcentajeIncremento: i.porcentajeIncremento,
-          }),
         })),
-        metodoPago,
+        pagos: pagosParaEnviar,
+        tasaBCV: hayPagoBs && tasaBCV ? tasaBCV : undefined,
         nombreCliente: nombreCliente.trim() || undefined,
         cedulaCliente: cedulaCliente.trim() || undefined,
         telefonoCliente: telefonoCliente.trim() || undefined,
@@ -291,7 +437,7 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
           ${totalConIncremento.toFixed(2)}
         </p>
       </div>
-      {hayIncrementoAplicado && (
+      {totalIncremento > 0 && (
         <>
           <div className="flex justify-between items-center border-t border-exito/10 pt-2 text-xs">
             <p className="text-texto-secundario">Precio base (sin incremento):</p>
@@ -302,16 +448,24 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
           <div className="flex justify-between items-center text-xs">
             <p className="text-acento-aviso font-medium">Incremento aplicado:</p>
             <p className="font-cifras font-bold text-acento-aviso">
-              +${(totalConIncremento - totalUSD).toFixed(2)}
+              +${totalIncremento.toFixed(2)}
             </p>
           </div>
         </>
       )}
-      {tasaBCV && (
+      {totalBsPorciones > 0 && tasaBCV && (
         <div className="flex justify-between items-center border-t border-exito/10 pt-2 text-xs">
-          <p className="text-texto-secundario">Total en Bolívares (BCV):</p>
+          <p className="text-texto-secundario">Porciones en Bolívares:</p>
           <p className="font-cifras font-bold text-texto-primario">
-            Bs. {new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(totalConIncremento * tasaBCV)}
+            Bs. {FORMATO_BS.format(totalBsPorciones)}
+          </p>
+        </div>
+      )}
+      {modoPago === 'dividido' && Math.abs(restante) > 0.01 && (
+        <div className="flex justify-between items-center border-t border-exito/10 pt-2 text-xs">
+          <p className="text-acento-aviso font-medium">Restante por asignar:</p>
+          <p className="font-cifras font-bold text-acento-aviso">
+            ${restante.toFixed(2)}
           </p>
         </div>
       )}
@@ -342,7 +496,7 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
         <div className="overflow-y-auto p-5 md:p-6 pb-[calc(2rem+env(safe-area-inset-bottom))] md:pb-6">
           <form id="ventaForm" onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-6">
 
-            {/* ===== COLUMNA IZQUIERDA: Datos del Cliente + Método de Pago ===== */}
+            {/* ===== COLUMNA IZQUIERDA: Datos del Cliente + Pago ===== */}
             <div className="space-y-4 md:col-span-5 xl:col-span-4 order-1 md:order-1">
               <p className="text-xs font-bold text-texto-secundario uppercase tracking-wider">Información del Cliente</p>
               <p className="text-[11px] text-texto-secundario -mt-2">
@@ -421,26 +575,165 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
               </div>
 
               {/* Método de pago */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-texto-secundario uppercase tracking-wider">Método de Pago</label>
-                <Select
-                  value={metodoPago}
-                  onChange={v => cambiarMetodoPago(v as MetodoPago)}
-                  options={[
-                    { value: 'Efectivo', label: 'Efectivo ($)' },
-                    { value: 'Punto', label: 'Punto de Venta (BS)' },
-                    { value: 'Pago Móvil', label: 'Pago Móvil' },
-                    { value: 'Transferencia', label: 'Transferencia Bancaria' },
-                    { value: 'Zelle', label: 'Zelle' },
-                    { value: 'Binance', label: 'Binance (USDT)' },
-                  ]}
-                  accentColor="emerald"
-                />
-                {esEnBs && (
-                  <p className="text-[11px] text-acento-aviso font-medium flex items-center gap-1.5 pt-1 animate-in fade-in duration-200">
-                    <Percent size={12} className="shrink-0" />
-                    Pago en Bs: ajusta el incremento (%) individual en cada producto del carrito.
-                  </p>
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-texto-secundario uppercase tracking-wider">Pago</label>
+
+                <div className="p-1 bg-fondo-principal rounded-xl flex border border-borde-sutil/70">
+                  <button
+                    type="button"
+                    onClick={() => cambiarModoPago('unico')}
+                    className={`flex-1 py-2 rounded-lg text-sm font-bold transition-all ${
+                      modoPago === 'unico'
+                        ? 'bg-acento-tenue text-texto-primario shadow-sm'
+                        : 'text-texto-secundario hover:text-texto-primario hover:bg-superficie-hover'
+                    }`}
+                  >
+                    Pago único
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => cambiarModoPago('dividido')}
+                    className={`flex-1 py-2 rounded-lg text-sm font-bold transition-all ${
+                      modoPago === 'dividido'
+                        ? 'bg-acento-tenue text-texto-primario shadow-sm'
+                        : 'text-texto-secundario hover:text-texto-primario hover:bg-superficie-hover'
+                    }`}
+                  >
+                    Pago dividido
+                  </button>
+                </div>
+
+                {modoPago === 'unico' ? (
+                  <div className="space-y-2">
+                    <Select
+                      value={metodoPago}
+                      onChange={v => cambiarMetodoPago(v as MetodoPago)}
+                      options={OPCIONES_METODO_PAGO}
+                      accentColor="emerald"
+                    />
+                    {esMetodoBs(metodoPago) && (
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-medium text-texto-secundario">Incremento (%)</label>
+                        <div className="relative">
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            step="0.1"
+                            min="0"
+                            aria-label="Incremento del pago en bolívares"
+                            value={incrementoUnico || ''}
+                            onFocus={e => e.target.select()}
+                            onChange={e => {
+                              const valor = e.target.value === '' ? 0 : Math.max(0, Number(e.target.value));
+                              if (!Number.isNaN(valor)) setIncrementoUnico(valor);
+                            }}
+                            className="w-full bg-fondo-principal/60 border border-acento-aviso/40 rounded-xl pl-3 pr-8 py-2 text-sm font-cifras font-bold text-texto-primario focus:outline-none focus:border-acento-aviso text-right min-h-[40px]"
+                          />
+                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-acento-aviso pointer-events-none">%</span>
+                        </div>
+                      </div>
+                    )}
+                    <p className="text-[11px] text-acento-aviso font-medium flex items-center gap-1.5 pt-1 animate-in fade-in duration-200">
+                      <Percent size={12} className="shrink-0" />
+                      {esMetodoBs(metodoPago)
+                        ? 'El incremento se aplica solo a esta porción pagada en Bs.'
+                        : 'Los pagos en dólares no llevan incremento.'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {pagosDivididos.map((pago, idx) => (
+                      <div key={pago.id} className="p-3 rounded-xl border border-borde-sutil/70 bg-fondo-principal/40 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-[11px] font-bold text-texto-secundario uppercase tracking-wider">Porción {idx + 1}</p>
+                          <button
+                            type="button"
+                            onClick={() => eliminarPorcion(pago.id)}
+                            disabled={pagosDivididos.length <= 1}
+                            className="p-1 rounded-md text-peligro hover:bg-peligro/10 disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
+                            title="Eliminar porción"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <Select
+                            value={pago.metodoPago}
+                            onChange={v => cambiarMetodoPorcion(pago.id, v as MetodoPago)}
+                            options={OPCIONES_METODO_PAGO}
+                            accentColor="emerald"
+                          />
+                          <div className="relative">
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-texto-secundario pointer-events-none">$</span>
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              step="0.01"
+                              min="0"
+                              aria-label={`Monto de la porción ${idx + 1}`}
+                              value={pago.montoUSD || ''}
+                              onChange={e => {
+                                const valor = e.target.value === '' ? 0 : Math.max(0, Number(e.target.value));
+                                if (!Number.isNaN(valor)) actualizarPorcion(pago.id, { montoUSD: valor });
+                              }}
+                              className="w-full bg-fondo-principal/60 border border-borde-sutil rounded-xl pl-7 pr-3 py-2 text-sm font-cifras font-bold text-texto-primario focus:outline-none focus:border-exito text-right min-h-[40px]"
+                            />
+                          </div>
+                        </div>
+                        {esMetodoBs(pago.metodoPago) && (
+                          <div className="flex items-center gap-2">
+                            <div className="relative flex-1">
+                              <input
+                                type="number"
+                                inputMode="decimal"
+                                step="0.1"
+                                min="0"
+                                aria-label={`Incremento de la porción ${idx + 1}`}
+                                value={pago.porcentajeIncremento || ''}
+                                onFocus={e => e.target.select()}
+                                onChange={e => {
+                                  const valor = e.target.value === '' ? 0 : Math.max(0, Number(e.target.value));
+                                  if (!Number.isNaN(valor)) actualizarPorcion(pago.id, { porcentajeIncremento: valor });
+                                }}
+                                className="w-full bg-fondo-principal/60 border border-acento-aviso/40 rounded-xl pl-3 pr-8 py-2 text-sm font-cifras font-bold text-texto-primario focus:outline-none focus:border-acento-aviso text-right min-h-[40px]"
+                              />
+                              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-acento-aviso pointer-events-none">%</span>
+                            </div>
+                            {tasaDisponible && (
+                              <p className="text-[11px] font-cifras text-texto-secundario whitespace-nowrap">
+                                Bs. {FORMATO_BS.format(calcularPrecioConIncremento(pago.montoUSD, pago.porcentajeIncremento) * tasaBCV)}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+
+                    <button
+                      type="button"
+                      onClick={agregarPorcion}
+                      disabled={pagosDivididos.length >= 6}
+                      className="w-full py-2 rounded-xl border border-dashed border-borde-sutil text-xs font-bold text-texto-secundario hover:text-texto-primario hover:border-exito/40 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-40"
+                    >
+                      <Plus size={14} />
+                      Agregar método de pago
+                    </button>
+
+                    <div className="flex items-center justify-between gap-2 px-1 text-[11px]">
+                      <span className="text-texto-secundario">
+                        Total base: <b className="font-cifras text-texto-primario">${totalUSD.toFixed(2)}</b>
+                      </span>
+                      <span className={Math.abs(restante) <= 0.01 ? 'text-exito font-bold' : 'text-acento-aviso font-bold'}>
+                        Restante: ${restante.toFixed(2)}
+                      </span>
+                    </div>
+
+                    {hayPagoBs && !tasaDisponible && (
+                      <p className="text-[11px] text-peligro font-medium">
+                        No hay tasa BCV disponible. No se pueden registrar pagos en Bs.
+                      </p>
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -538,7 +831,7 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
                   {itemsCarrito.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => setItemsCarrito([])}
+                      onClick={limpiarCarrito}
                       className="text-xs text-peligro hover:text-peligro/80 hover:underline flex items-center gap-1 cursor-pointer font-bold transition-colors"
                     >
                       <Trash2 size={13} />
@@ -560,112 +853,79 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
                           <th className="p-3">Producto</th>
                           <th className="p-3 text-center w-28">Cant.</th>
                           <th className="p-3 w-24 text-right">Precio ($)</th>
-                          {esEnBs && (
-                            <th className="p-3 w-28 text-right text-acento-aviso">Incremento</th>
-                          )}
                           <th className="p-3 text-right w-28">Subtotal</th>
                           <th className="p-3 text-center w-12"></th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-borde-sutil/70">
                         {itemsCarrito.map(item => {
-                          const precioUnitarioConIncremento = esEnBs
-                            ? calcularPrecioConIncremento(item.precioVentaFinal, item.porcentajeIncremento)
-                            : item.precioVentaFinal;
-                          const subtotalItem = Math.round(precioUnitarioConIncremento * item.cantidadVendida * 100) / 100;
-                          const subtotalBase = Math.round(item.precioVentaFinal * item.cantidadVendida * 100) / 100;
-                          const tieneIncremento = esEnBs && item.porcentajeIncremento > 0;
+                          const subtotalBase = redondear(item.precioVentaFinal * item.cantidadVendida);
 
                           return (
-                          <tr key={item.productoId} className="hover:bg-superficie-hover transition-colors">
-                            {/* Producto */}
-                            <td className="p-3 min-w-0">
-                              <p className="font-bold text-texto-primario truncate max-w-[160px] sm:max-w-[220px] xl:max-w-[340px] text-sm">{item.nombreProducto}</p>
-                              <p className="text-xs text-texto-secundario mt-0.5">PVP: ${item.precioSugerido.toFixed(2)}</p>
-                            </td>
+                            <tr key={item.productoId} className="hover:bg-superficie-hover transition-colors">
+                              {/* Producto */}
+                              <td className="p-3 min-w-0">
+                                <p className="font-bold text-texto-primario truncate max-w-[160px] sm:max-w-[220px] xl:max-w-[340px] text-sm">{item.nombreProducto}</p>
+                                <p className="text-xs text-texto-secundario mt-0.5">PVP: ${item.precioSugerido.toFixed(2)}</p>
+                              </td>
 
-                            {/* Cantidad (- 1 +) */}
-                            <td className="p-3 text-center">
-                              <div className="inline-flex items-center gap-1.5 bg-superficie-hover rounded-lg p-1">
-                                <button
-                                  type="button"
-                                  onClick={() => actualizarCantidad(item.productoId, item.cantidadVendida - 1)}
-                                  disabled={item.cantidadVendida <= 1}
-                                  className="w-6 h-6 rounded flex items-center justify-center hover:bg-superficie-hover text-texto-secundario disabled:opacity-30 transition-colors"
-                                >
-                                  <Minus size={12} />
-                                </button>
-                                <span className="font-cifras font-bold text-sm text-texto-primario w-6 text-center">
-                                  {item.cantidadVendida}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => actualizarCantidad(item.productoId, item.cantidadVendida + 1)}
-                                  disabled={item.cantidadVendida >= item.stockDisponible}
-                                  className="w-6 h-6 rounded flex items-center justify-center hover:bg-superficie-hover text-texto-secundario disabled:opacity-30 transition-colors"
-                                >
-                                  <Plus size={12} />
-                                </button>
-                              </div>
-                            </td>
-
-                            {/* Precio unitario editable */}
-                            <td className="p-3">
-                              <input
-                                type="number"
-                                step="0.01"
-                                min="0"
-                                value={item.precioVentaFinal || ''}
-                                onChange={e => actualizarPrecio(item.productoId, e.target.value)}
-                                placeholder={`$${item.precioSugerido.toFixed(2)}`}
-                                className="w-full min-w-[76px] bg-fondo-principal border border-borde-sutil rounded-md px-2.5 py-1.5 text-sm font-cifras font-bold text-texto-primario focus:outline-none focus:border-exito text-right"
-                              />
-                            </td>
-
-                            {/* Incremento individual en Bs */}
-                            {esEnBs && (
-                              <td className="p-3">
-                                <div className="relative min-w-[82px]">
-                                  <input
-                                    type="number"
-                                    inputMode="decimal"
-                                    step="0.1"
-                                    min="0"
-                                    aria-label={`Incremento para ${item.nombreProducto}`}
-                                    value={item.porcentajeIncremento || ''}
-                                    onFocus={e => e.target.select()}
-                                    onChange={e => actualizarIncrementoItem(item.productoId, e.target.value)}
-                                    className="w-full bg-fondo-principal border border-acento-aviso/40 rounded-md pl-2 pr-6 py-1.5 text-sm font-cifras font-bold text-texto-primario focus:outline-none focus:border-acento-aviso text-right"
-                                  />
-                                  <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-acento-aviso pointer-events-none">%</span>
+                              {/* Cantidad (- 1 +) */}
+                              <td className="p-3 text-center">
+                                <div className="inline-flex items-center gap-1.5 bg-superficie-hover rounded-lg p-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => actualizarCantidad(item.productoId, item.cantidadVendida - 1)}
+                                    disabled={item.cantidadVendida <= 1}
+                                    className="w-6 h-6 rounded flex items-center justify-center hover:bg-superficie-hover text-texto-secundario disabled:opacity-30 transition-colors"
+                                  >
+                                    <Minus size={12} />
+                                  </button>
+                                  <span className="font-cifras font-bold text-sm text-texto-primario w-6 text-center">
+                                    {item.cantidadVendida}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => actualizarCantidad(item.productoId, item.cantidadVendida + 1)}
+                                    disabled={item.cantidadVendida >= item.stockDisponible}
+                                    className="w-6 h-6 rounded flex items-center justify-center hover:bg-superficie-hover text-texto-secundario disabled:opacity-30 transition-colors"
+                                  >
+                                    <Plus size={12} />
+                                  </button>
                                 </div>
                               </td>
-                            )}
 
-                            {/* Subtotal */}
-                            <td className="p-3 text-right whitespace-nowrap">
-                              <p className="font-cifras font-bold text-exito text-sm sm:text-base">
-                                ${subtotalItem.toFixed(2)}
-                              </p>
-                              {tieneIncremento && (
-                                <p className="text-[10px] font-cifras text-texto-secundario mt-0.5">
-                                  Base: ${subtotalBase.toFixed(2)}
+                              {/* Precio unitario editable */}
+                              <td className="p-3">
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  value={item.precioVentaFinal || ''}
+                                  onChange={e => actualizarPrecio(item.productoId, e.target.value)}
+                                  placeholder={`$${item.precioSugerido.toFixed(2)}`}
+                                  className="w-full min-w-[76px] bg-fondo-principal border border-borde-sutil rounded-md px-2.5 py-1.5 text-sm font-cifras font-bold text-texto-primario focus:outline-none focus:border-exito text-right"
+                                />
+                              </td>
+
+                              {/* Subtotal */}
+                              <td className="p-3 text-right whitespace-nowrap">
+                                <p className="font-cifras font-bold text-exito text-sm sm:text-base">
+                                  ${subtotalBase.toFixed(2)}
                                 </p>
-                              )}
-                            </td>
+                              </td>
 
-                            {/* Eliminar */}
-                            <td className="p-3 text-center">
-                              <button
-                                type="button"
-                                onClick={() => eliminarDelCarrito(item.productoId)}
-                                className="p-1.5 rounded-lg bg-peligro/10 hover:bg-peligro/20 text-peligro transition-colors"
-                                title="Eliminar del carrito"
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </td>
-                          </tr>
+                              {/* Eliminar */}
+                              <td className="p-3 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => eliminarDelCarrito(item.productoId)}
+                                  className="p-1.5 rounded-lg bg-peligro/10 hover:bg-peligro/20 text-peligro transition-colors"
+                                  title="Eliminar del carrito"
+                                >
+                                  <Trash2 size={15} />
+                                </button>
+                              </td>
+                            </tr>
                           );
                         })}
                       </tbody>
@@ -688,7 +948,7 @@ export default function NuevaVentaModal({ isOpen, onClose, onNotify }: Props) {
           <button type="button" onClick={() => { resetearFormulario(); onClose(); }} disabled={isSubmitting} className="flex-1 px-6 py-3 rounded-xl font-medium text-texto-primario bg-[var(--glass-bg)] hover:bg-[var(--glass-border)] border border-[var(--glass-border)] transition-colors">
             Cancelar
           </button>
-          <button type="submit" form="ventaForm" disabled={isSubmitting || itemsCarrito.length === 0} className="flex-[2] px-8 py-3 rounded-xl font-bold bg-exito text-white shadow-lg shadow-exito/20 hover:-translate-y-0.5 hover:shadow-exito/40 active:scale-95 transition-all disabled:opacity-50 disabled:hover:translate-y-0 flex items-center justify-center gap-2">
+          <button type="submit" form="ventaForm" disabled={!puedeRegistrar} className="flex-[2] px-8 py-3 rounded-xl font-bold bg-exito text-white shadow-lg shadow-exito/20 hover:-translate-y-0.5 hover:shadow-exito/40 active:scale-95 transition-all disabled:opacity-50 disabled:hover:translate-y-0 flex items-center justify-center gap-2">
             <ShoppingCart size={20} />
             {isSubmitting ? 'Procesando...' : `Registrar Venta ($${totalConIncremento.toFixed(2)})`}
           </button>

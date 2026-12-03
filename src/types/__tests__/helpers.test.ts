@@ -11,6 +11,9 @@ import {
   obtenerResumenProductos,
   esMetodoBs,
   calcularPrecioConIncremento,
+  obtenerPagosVenta,
+  obtenerEtiquetaPagoVenta,
+  obtenerDesglosePagoVenta,
   Venta,
 } from '@/types';
 
@@ -163,5 +166,35 @@ describe('incremento por pago en Bs', () => {
   it('devuelve cero de incremento cuando la venta no tiene recargo en Bs', () => {
     expect(obtenerIncrementoVenta(ventaLegacy)).toBe(0);
     expect(obtenerGananciaVentaConIncremento(ventaLegacy)).toBe(obtenerGananciaVenta(ventaLegacy));
+  });
+
+  it('calcula el total de una venta con pago dividido usando solo las porciones cobradas', () => {
+    const ventaMixta: Venta = {
+      ...ventaMulti,
+      metodoPago: 'Punto',
+      esPagoMixto: true,
+      tasaBCV: 40,
+      totalUSD: 100,
+      pagos: [
+        { metodoPago: 'Efectivo', montoUSD: 50, montoConIncremento: 50 },
+        { metodoPago: 'Punto', montoUSD: 50, porcentajeIncremento: 10, montoConIncremento: 55, montoBs: 2200 },
+      ],
+    };
+
+    expect(obtenerTotalVenta(ventaMixta)).toBe(100);
+    expect(obtenerTotalVentaCobrada(ventaMixta)).toBe(105);
+    expect(obtenerIncrementoVenta(ventaMixta)).toBe(5);
+    expect(obtenerEtiquetaPagoVenta(ventaMixta)).toBe('Mixto');
+    expect(obtenerPagosVenta(ventaMixta)).toHaveLength(2);
+    expect(obtenerDesglosePagoVenta(ventaMixta)).toBe(
+      'Efectivo: $50.00 + Punto: $55.00 (+10%)'
+    );
+  });
+
+  it('normaliza ventas históricas sin desglose como un único pago', () => {
+    expect(obtenerEtiquetaPagoVenta(ventaLegacy)).toBe('Efectivo');
+    expect(obtenerPagosVenta(ventaLegacy)).toEqual([
+      { metodoPago: 'Efectivo', montoUSD: 30, montoConIncremento: 30 },
+    ]);
   });
 });

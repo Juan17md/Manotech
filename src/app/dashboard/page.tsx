@@ -3,7 +3,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Smartphone, PackageOpen, CircleDollarSign, ArrowRight, Sun, Moon, Receipt, ReceiptText, Ban, Eye, TrendingUp, Wallet } from 'lucide-react';
 import { useTienda } from '@/context/TiendaContext';
-import { obtenerTotalVentaCobrada, obtenerCantidadTotal, obtenerResumenProductos, obtenerGananciaVentaConIncremento, Venta } from '@/types';
+import { obtenerTotalVentaCobrada, obtenerCantidadTotal, obtenerResumenProductos, obtenerGananciaVentaConIncremento, obtenerEtiquetaPagoVenta, obtenerDesglosePagoVenta, Venta } from '@/types';
 import { useTheme } from '@/components/providers/ThemeProvider';
 import NuevaVentaModal from '@/components/finanzas/NuevaVentaModal';
 import NuevoGastoModal from '@/components/finanzas/NuevoGastoModal';
@@ -255,7 +255,7 @@ export default function DashboardPage() {
                         </p>
                       )}
                       <p className="text-[10px] text-texto-secundario mt-0.5">
-                        {formatearFecha(venta.fecha)} • {venta.metodoPago}
+                        {formatearFecha(venta.fecha)} • {obtenerEtiquetaPagoVenta(venta)}
                         {venta.anulada && <span className="ml-2 px-1.5 py-0.5 rounded bg-peligro/10 text-peligro font-bold uppercase text-[8px] tracking-wide">Anulada</span>}
                       </p>
                     </div>
@@ -320,8 +320,11 @@ export default function DashboardPage() {
                           )}
                         </td>
                         <td className="p-4 text-xs text-texto-primario">
-                          <span className="inline-flex px-2 py-0.5 rounded bg-superficie-hover border border-borde-sutil">
-                            {venta.metodoPago}
+                          <span
+                            className="inline-flex px-2 py-0.5 rounded bg-superficie-hover border border-borde-sutil"
+                            title={obtenerDesglosePagoVenta(venta)}
+                          >
+                            {obtenerEtiquetaPagoVenta(venta)}
                           </span>
                         </td>
                         <td className="p-4 text-sm font-cifras font-bold text-texto-primario text-center">

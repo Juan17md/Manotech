@@ -262,6 +262,41 @@ describe.runIf(CON_EMULADOR)('Reglas de Firestore - Módulo de Caja (emulador lo
         autenticado.firestore().collection('ventas').add({ ...VENTA_BINANCE, items: 'no-lista' })
       ).rejects.toThrow(/permission-denied|PERMISSION_DENIED/);
     });
+
+    it('permite una venta con pago dividido y tasa BCV', async () => {
+      await expect(
+        autenticado.firestore().collection('ventas').add({
+          ...VENTA_BINANCE,
+          metodoPago: 'Punto',
+          totalConIncremento: 55,
+          esPagoMixto: true,
+          tasaBCV: 40,
+          pagos: [
+            { metodoPago: 'Efectivo', montoUSD: 25, montoConIncremento: 25 },
+            { metodoPago: 'Punto', montoUSD: 25, porcentajeIncremento: 20, montoConIncremento: 30, montoBs: 1200 },
+          ],
+        })
+      ).resolves.toBeDefined();
+    });
+
+    it('rechaza un pago dividido con más de 6 porciones', async () => {
+      await expect(
+        autenticado.firestore().collection('ventas').add({
+          ...VENTA_BINANCE,
+          pagos: Array.from({ length: 7 }, () => ({
+            metodoPago: 'Efectivo',
+            montoUSD: 1,
+            montoConIncremento: 1,
+          })),
+        })
+      ).rejects.toThrow(/permission-denied|PERMISSION_DENIED/);
+    });
+
+    it('rechaza una tasa BCV no positiva', async () => {
+      await expect(
+        autenticado.firestore().collection('ventas').add({ ...VENTA_BINANCE, tasaBCV: 0 })
+      ).rejects.toThrow(/permission-denied|PERMISSION_DENIED/);
+    });
   });
 
   describe('Anulación de ventas', () => {

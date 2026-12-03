@@ -4,7 +4,7 @@ import { createContext, useContext, useState, useEffect, useCallback } from 'rea
 import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, query, orderBy, runTransaction, setDoc } from 'firebase/firestore';
 import { getAuth, onAuthStateChanged, getIdToken, User } from 'firebase/auth';
 import { db, app } from '@/services/firebase';
-import { Producto, Venta, ItemVenta, GastoOperativo, RolUsuario, Usuario, MetodoPago, RetiroCaja, CierreCaja, MontosPorMetodo, Cliente, esVentaMultiProducto, esMetodoBs, calcularPrecioConIncremento } from '@/types';
+import { Producto, Venta, ItemVenta, GastoOperativo, RolUsuario, Usuario, MetodoPago, RetiroCaja, CierreCaja, MontosPorMetodo, Cliente, PagoVenta, esVentaMultiProducto, esMetodoBs, calcularPrecioConIncremento } from '@/types';
 import { obtenerMensajeError } from '@/utils/errores';
 import { construirDatosCliente } from '@/utils/clientes';
 
@@ -75,15 +75,22 @@ const defaultState: TiendaState = {
 };
 
 // Payload para registrar ventas multi-producto
+export interface PagoVentaPayload {
+  metodoPago: MetodoPago;
+  montoUSD: number;
+  porcentajeIncremento?: number;
+}
+
 export interface NuevaVentaPayload {
   items: {
     productoId: string;
     nombreProducto: string;
     cantidadVendida: number;
     precioVentaFinal: number;
-    porcentajeIncremento?: number; // Incremento individual por producto en Bs
   }[];
-  metodoPago: MetodoPago;
+  metodoPago?: MetodoPago; // Compatibilidad: pago único sin desglose
+  pagos?: PagoVentaPayload[]; // Pago dividido por método
+  tasaBCV?: number; // Obligatoria si alguna porción se cobra en Bs
   nombreCliente?: string;
   cedulaCliente?: string;
   telefonoCliente?: string;
@@ -262,6 +269,81 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
       throw new Error('Debe agregar al menos un producto al carrito.');
     }
 
+    const redondear = (valor: number) => Math.round(valor * 100) / 100;
+
+    // Total base de la venta (precio de lista de los items)
+    const totalBase = redondear(
+      payload.items.reduce((acc, item) => acc + item.precioVentaFinal * item.cantidadVendida, 0)
+    );
+
+    // Normalizar el desglose de pagos. Se mantiene compatibilidad con `metodoPago`.
+    const pagosPayload: PagoVentaPayload[] =
+      payload.pagos && payload.pagos.length > 0
+        ? payload.pagos
+        : payload.metodoPago
+          ? [{ metodoPago: payload.metodoPago, montoUSD: totalBase }]
+          : [];
+
+    if (pagosPayload.length === 0) {
+      throw new Error('Debe indicar al menos un método de pago.');
+    }
+    if (pagosPayload.length > 6) {
+      throw new Error('No se permiten más de 6 porciones de pago.');
+    }
+
+    const sumaPagos = redondear(pagosPayload.reduce((acc, pago) => acc + pago.montoUSD, 0));
+    if (Math.abs(sumaPagos - totalBase) > 0.01) {
+      throw new Error(
+        `Los pagos ($${sumaPagos.toFixed(2)}) no coinciden con el total de la venta ($${totalBase.toFixed(2)}).`
+      );
+    }
+
+    // Validar y construir el desglose definitivo.
+    const pagos: PagoVenta[] = pagosPayload.map(pago => {
+      if (!Number.isFinite(pago.montoUSD) || pago.montoUSD <= 0) {
+        throw new Error('Cada porción de pago debe ser mayor que cero.');
+      }
+
+      const esBs = esMetodoBs(pago.metodoPago);
+      if (!esBs && (pago.porcentajeIncremento ?? 0) > 0) {
+        throw new Error('Solo los pagos en bolívares admiten incremento.');
+      }
+
+      const incremento =
+        esBs && (pago.porcentajeIncremento ?? 0) > 0 ? pago.porcentajeIncremento! : 0;
+      const montoConIncremento = calcularPrecioConIncremento(pago.montoUSD, incremento);
+      const montoBs =
+        esBs && payload.tasaBCV && payload.tasaBCV > 0
+          ? redondear(montoConIncremento * payload.tasaBCV)
+          : undefined;
+
+      return {
+        metodoPago: pago.metodoPago,
+        montoUSD: redondear(pago.montoUSD),
+        ...(incremento > 0 && { porcentajeIncremento: incremento }),
+        montoConIncremento,
+        ...(montoBs != null && { montoBs }),
+      };
+    });
+
+    const hayPagoBs = pagos.some(pago => esMetodoBs(pago.metodoPago));
+    if (hayPagoBs && (!payload.tasaBCV || payload.tasaBCV <= 0)) {
+      throw new Error('La tasa BCV es obligatoria para registrar pagos en bolívares.');
+    }
+
+    const esPagoMixto = pagos.length > 1;
+    const totalConIncremento = redondear(
+      pagos.reduce((acc, pago) => acc + (pago.montoConIncremento ?? pago.montoUSD), 0)
+    );
+    const hayIncremento = pagos.some(pago => (pago.porcentajeIncremento ?? 0) > 0);
+
+    // Método principal: la porción de mayor monto cobrado.
+    const metodoPagoPrincipal = pagos.reduce((principal, pago) => {
+      const montoPrincipal = principal.montoConIncremento ?? principal.montoUSD;
+      const montoPago = pago.montoConIncremento ?? pago.montoUSD;
+      return montoPago > montoPrincipal ? pago : principal;
+    }).metodoPago;
+
     await runTransaction(db, async (transaction) => {
       // Fase 1: Leer todos los productos y validar stock
       const productoDocs: { ref: ReturnType<typeof doc>; data: Partial<Producto>; item: typeof payload.items[0] }[] = [];
@@ -296,49 +378,24 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
         transaction.update(ref, { stockActual: (data.stockActual || 0) - item.cantidadVendida });
       }
 
-      // Fase 3: Construir items con ganancia calculada e incremento por Bs (si aplica)
-      const esEnBs = esMetodoBs(payload.metodoPago);
-
+      // Fase 3: Construir items con ganancia calculada.
+      // El incremento por pago en Bs ya no vive en el item: vive en la porción de pago.
       const itemsConGanancia: ItemVenta[] = productoDocs.map(({ data, item }) => {
         const costoTotal = (data.costoCompra || 0) * item.cantidadVendida;
         const ingresoTotal = item.precioVentaFinal * item.cantidadVendida;
-        const incrementoItem = esEnBs && item.porcentajeIncremento && item.porcentajeIncremento > 0
-          ? item.porcentajeIncremento
-          : 0;
-        const precioConIncremento = incrementoItem > 0
-          ? calcularPrecioConIncremento(item.precioVentaFinal, incrementoItem)
-          : undefined;
 
         return {
           productoId: item.productoId,
           nombreProducto: item.nombreProducto,
           cantidadVendida: item.cantidadVendida,
           precioVentaFinal: item.precioVentaFinal,
-          gananciaNeta: ingresoTotal - costoTotal,
-          ...(incrementoItem > 0 && {
-            porcentajeIncremento: incrementoItem,
-            precioConIncremento,
-          }),
+          gananciaNeta: redondear(ingresoTotal - costoTotal),
         };
       });
 
-      const totalUSD = Math.round(
-        itemsConGanancia.reduce((acc, i) => acc + i.precioVentaFinal * i.cantidadVendida, 0) * 100
-      ) / 100;
-      const gananciaNetaTotal = Math.round(
-        itemsConGanancia.reduce((acc, i) => acc + i.gananciaNeta, 0) * 100
-      ) / 100;
-
-      // Fase 4: Calcular total con incremento por pago en Bs (si al menos un producto tiene incremento)
-      const hayIncremento = itemsConGanancia.some(i => (i.porcentajeIncremento ?? 0) > 0);
-      const totalConIncremento = hayIncremento
-        ? Math.round(
-            itemsConGanancia.reduce(
-              (acc, i) => acc + (i.precioConIncremento ?? i.precioVentaFinal) * i.cantidadVendida,
-              0
-            ) * 100
-          ) / 100
-        : undefined;
+      const gananciaNetaTotal = redondear(
+        itemsConGanancia.reduce((acc, item) => acc + item.gananciaNeta, 0)
+      );
 
       // Datos finales del cliente: se completan con lo ya registrado cuando
       // el formulario solo trae cédula o cuando algún campo quedó vacío.
@@ -351,14 +408,14 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
       const direccionClienteFinal = datosCliente?.direccion || clienteExistente.direccion;
       const clienteIdFinal = datosCliente?.id;
 
-      // Fase 5: Crear documento de venta
+      // Fase 4: Crear documento de venta
       const primerItem = itemsConGanancia[0];
       const nuevaVentaRef = doc(collection(db, 'ventas'));
 
       transaction.set(nuevaVentaRef, {
         // Datos multi-producto
         items: itemsConGanancia,
-        totalUSD,
+        totalUSD: totalBase,
         gananciaNetaTotal,
 
         // Campos legacy (primer item) para retrocompatibilidad
@@ -369,11 +426,14 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
         gananciaNeta: primerItem.gananciaNeta,
 
         // Datos de la transacción
-        metodoPago: payload.metodoPago,
+        metodoPago: metodoPagoPrincipal,
         fecha: new Date().toISOString(),
 
-        // Incremento por pago en Bs
-        ...(totalConIncremento != null && { totalConIncremento }),
+        // Desglose de pagos y tasa usada
+        pagos,
+        ...(esPagoMixto && { esPagoMixto }),
+        ...((esPagoMixto || hayIncremento) && { totalConIncremento }),
+        ...(hayPagoBs && payload.tasaBCV && { tasaBCV: payload.tasaBCV }),
 
         // Datos del cliente
         ...(clienteIdFinal && { clienteId: clienteIdFinal }),
@@ -383,7 +443,7 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
         ...(direccionClienteFinal && { direccionCliente: direccionClienteFinal }),
       });
 
-      // Fase 6: Registrar o actualizar automáticamente al cliente en la cartera.
+      // Fase 5: Registrar o actualizar automáticamente al cliente en la cartera.
       if (clienteRef && datosCliente) {
         const ahora = new Date().toISOString();
         transaction.set(clienteRef, {

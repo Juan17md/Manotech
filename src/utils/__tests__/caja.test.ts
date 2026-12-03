@@ -204,6 +204,37 @@ describe('calcularResumenCaja', () => {
     expect(res.ventas.Punto).toBe(13);
     expect(res.saldo.Punto).toBe(13);
   });
+
+  it('distribuye una venta con pago dividido entre sus métodos', () => {
+    const ventaMixta: Venta = {
+      id: 'v-mixta',
+      fecha: LUNES.toISOString(),
+      metodoPago: 'Punto',
+      esPagoMixto: true,
+      tasaBCV: 40,
+      items: [
+        { productoId: 'p1', nombreProducto: 'Cargador', cantidadVendida: 1, precioVentaFinal: 100, gananciaNeta: 20 },
+      ],
+      totalUSD: 100,
+      totalConIncremento: 105,
+      gananciaNetaTotal: 20,
+      pagos: [
+        { metodoPago: 'Efectivo', montoUSD: 50, montoConIncremento: 50 },
+        { metodoPago: 'Punto', montoUSD: 50, porcentajeIncremento: 10, montoConIncremento: 55, montoBs: 2200 },
+      ],
+      productoId: 'p1',
+      nombreProducto: 'Cargador',
+      cantidadVendida: 1,
+      precioVentaFinal: 100,
+      gananciaNeta: 20,
+    };
+
+    const res = calcularResumenCaja([ventaMixta], [], [], LUNES, DOMINGO);
+
+    expect(res.ventas.Efectivo).toBe(50);
+    expect(res.ventas.Punto).toBe(55);
+    expect(res.totalVentas).toBe(105);
+  });
 });
 
 describe('aplicarSaldosIniciales', () => {

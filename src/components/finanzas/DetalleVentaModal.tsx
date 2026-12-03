@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { X, ReceiptText, Calendar, ArrowRightLeft, Ban, ShieldCheck, User, Phone, FileText, MapPin, Package } from 'lucide-react';
-import { Venta, esVentaMultiProducto, obtenerTotalVenta, obtenerTotalVentaParaCaja, obtenerCantidadTotal } from '@/types';
+import { Venta, esVentaMultiProducto, obtenerTotalVenta, obtenerTotalVentaParaCaja, obtenerCantidadTotal, obtenerPagosVenta, obtenerEtiquetaPagoVenta } from '@/types';
 
 interface Props {
   isOpen: boolean;
@@ -29,8 +29,23 @@ export default function DetalleVentaModal({ isOpen, onClose, venta, tasaBCV }: P
   const totalBaseUSD = obtenerTotalVenta(venta);
   const totalUSD = obtenerTotalVentaParaCaja(venta);
   const tieneIncremento = totalUSD > totalBaseUSD;
-  const totalBS = tasaBCV ? totalUSD * tasaBCV : null;
+  const pagos = obtenerPagosVenta(venta);
+  const esPagoMixto = pagos.length > 1;
+  const tasaAplicada = venta.tasaBCV ?? tasaBCV;
+
+  // En ventas con desglose de pagos solo se muestra el Bs de las porciones en Bs.
+  // Las ventas históricas conservan el cálculo anterior (total USD × tasa).
+  const totalBsPorciones = pagos.reduce((acc, pago) => acc + (pago.montoBs ?? 0), 0);
+  const totalBS = venta.pagos?.length
+    ? totalBsPorciones > 0
+      ? totalBsPorciones
+      : null
+    : tasaAplicada
+      ? totalUSD * tasaAplicada
+      : null;
   const cantidadTotal = obtenerCantidadTotal(venta);
+  const formatoBs = (monto: number) =>
+    new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(monto);
 
   const formatearFecha = (isoString: string) => {
     const fecha = new Date(isoString);
@@ -111,9 +126,9 @@ export default function DetalleVentaModal({ isOpen, onClose, venta, tasaBCV }: P
                       </div>
                       <div className="text-right shrink-0">
                         <p className="font-cifras font-bold text-exito text-sm">${subtotalUSD.toFixed(2)}</p>
-                        {tasaBCV && (
+                        {tasaAplicada && !venta.pagos?.length && (
                           <p className="text-[10px] text-texto-secundario font-cifras">
-                            Bs. {new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(subtotalUSD * tasaBCV)}
+                            Bs. {formatoBs(subtotalUSD * tasaAplicada)}
                           </p>
                         )}
                       </div>
@@ -129,7 +144,7 @@ export default function DetalleVentaModal({ isOpen, onClose, venta, tasaBCV }: P
                       <p className="font-cifras font-bold text-texto-primario text-xl">${totalUSD.toFixed(2)}</p>
                       {totalBS && (
                         <p className="text-xs text-texto-secundario font-cifras mt-0.5">
-                          Bs. {new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(totalBS)}
+                          Bs. {formatoBs(totalBS)}
                         </p>
                       )}
                     </div>
@@ -161,7 +176,7 @@ export default function DetalleVentaModal({ isOpen, onClose, venta, tasaBCV }: P
                     <p className="font-cifras font-bold text-texto-primario text-xl">${totalUSD.toFixed(2)}</p>
                     {totalBS && (
                       <p className="text-xs text-texto-secundario font-cifras mt-0.5">
-                        Bs. {new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(totalBS)}
+                        Bs. {formatoBs(totalBS)}
                       </p>
                     )}
                   </div>
@@ -226,8 +241,10 @@ export default function DetalleVentaModal({ isOpen, onClose, venta, tasaBCV }: P
               <div className="p-3.5 rounded-xl bg-fondo-principal/60 border border-borde-sutil/70 flex items-center gap-3">
                 <ArrowRightLeft size={18} className="text-acento-primario shrink-0" />
                 <div>
-                  <p className="text-[10px] text-texto-secundario uppercase leading-none">Método de Pago</p>
-                  <p className="text-xs font-bold text-texto-primario mt-1.5">{venta.metodoPago}</p>
+                  <p className="text-[10px] text-texto-secundario uppercase leading-none">
+                    {esPagoMixto ? 'Pago Mixto' : 'Método de Pago'}
+                  </p>
+                  <p className="text-xs font-bold text-texto-primario mt-1.5">{obtenerEtiquetaPagoVenta(venta)}</p>
                 </div>
               </div>
               <div className="p-3.5 rounded-xl bg-fondo-principal/60 border border-borde-sutil/70 flex items-center gap-3">
@@ -238,6 +255,48 @@ export default function DetalleVentaModal({ isOpen, onClose, venta, tasaBCV }: P
                 </div>
               </div>
             </div>
+
+            {esPagoMixto && (
+              <div className="rounded-xl border border-borde-sutil/70 bg-fondo-principal/60 divide-y divide-borde-sutil/70">
+                {pagos.map((pago, idx) => {
+                  const montoCobrado = pago.montoConIncremento ?? pago.montoUSD;
+                  const incremento = pago.porcentajeIncremento ?? 0;
+                  return (
+                    <div key={idx} className="p-3 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-texto-primario">
+                          {pago.metodoPago}
+                          {incremento > 0 && (
+                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-acento-aviso/15 text-acento-aviso font-cifras font-bold text-[10px]">
+                              +{incremento}%
+                            </span>
+                          )}
+                        </p>
+                        {incremento > 0 && (
+                          <p className="text-[10px] text-texto-secundario font-cifras mt-0.5">
+                            Base: ${pago.montoUSD.toFixed(2)}
+                          </p>
+                        )}
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="font-cifras font-bold text-texto-primario text-sm">${montoCobrado.toFixed(2)}</p>
+                        {pago.montoBs != null && (
+                          <p className="text-[10px] text-texto-secundario font-cifras mt-0.5">
+                            Bs. {formatoBs(pago.montoBs)}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+                {venta.tasaBCV != null && (
+                  <div className="p-3 flex items-center justify-between gap-3 text-[11px]">
+                    <span className="text-texto-secundario">Tasa BCV aplicada:</span>
+                    <span className="font-cifras font-bold text-texto-primario">Bs. {formatoBs(venta.tasaBCV)}</span>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
         </div>
