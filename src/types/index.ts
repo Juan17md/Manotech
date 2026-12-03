@@ -28,10 +28,23 @@ export interface ItemVenta {
   precioConIncremento?: number;  // Precio unitario USD con incremento aplicado
 }
 
+/**
+ * Porción de pago de una venta.
+ * Permite dividir el cobro entre varios métodos y aplicar el incremento
+ * únicamente a las porciones que se cobran en bolívares.
+ */
+export interface PagoVenta {
+  metodoPago: MetodoPago;
+  montoUSD: number;              // Porción base en USD
+  porcentajeIncremento?: number; // Incremento (%) solo para métodos Bs
+  montoConIncremento?: number;   // montoUSD * (1 + porcentaje/100)
+  montoBs?: number;              // Equivalente en Bs al momento de la venta
+}
+
 export interface Venta {
   id: string;
   fecha: string;
-  metodoPago: MetodoPago;
+  metodoPago: MetodoPago; // Método principal (porción de mayor monto en ventas mixtas)
   anulada?: boolean;
 
   // Datos del cliente
@@ -46,7 +59,12 @@ export interface Venta {
   totalUSD?: number;          // Total calculado de la transacción (precio base sin incremento)
   gananciaNetaTotal?: number; // Suma de ganancias de todos los items
 
-  // ── Incremento por pago en Bs (Punto, Pago Móvil, Transferencia) ──
+  // ── Pago dividido (ventas nuevas) ──
+  pagos?: PagoVenta[];        // Desglose de porciones cobradas
+  esPagoMixto?: boolean;      // true cuando hay más de un método de pago
+  tasaBCV?: number;           // Tasa usada si hubo porciones en Bs
+
+  // ── Incremento por pago en Bs (formato histórico) ──
   porcentajeIncremento?: number; // Porcentaje de incremento aplicado (ej. 30 = 30%)
   totalConIncremento?: number;   // Total en USD con incremento aplicado
 
@@ -59,6 +77,8 @@ export interface Venta {
 }
 
 // ── Helpers de normalización (ambos formatos) ──
+
+const redondearMoneda = (valor: number): number => Math.round(valor * 100) / 100;
 
 /** Detecta si la venta usa el formato multi-producto */
 export const esVentaMultiProducto = (v: Venta): boolean =>
@@ -90,6 +110,11 @@ export const calcularPrecioConIncremento = (
 
 /** Obtiene el total efectivo de la venta para caja (con incremento si aplica) */
 export const obtenerTotalVentaParaCaja = (v: Venta): number => {
+  if (v.pagos && v.pagos.length > 0) {
+    return redondearMoneda(
+      v.pagos.reduce((acc, pago) => acc + (pago.montoConIncremento ?? pago.montoUSD), 0)
+    );
+  }
   if (v.totalConIncremento != null) return v.totalConIncremento;
   if (esVentaMultiProducto(v)) {
     return (
@@ -102,6 +127,39 @@ export const obtenerTotalVentaParaCaja = (v: Venta): number => {
     );
   }
   return obtenerTotalVenta(v);
+};
+
+/**
+ * Devuelve el desglose de pagos de una venta.
+ * Las ventas históricas (sin `pagos`) se normalizan como un único pago.
+ */
+export const obtenerPagosVenta = (v: Venta): PagoVenta[] => {
+  if (v.pagos && v.pagos.length > 0) return v.pagos;
+  return [
+    {
+      metodoPago: v.metodoPago,
+      montoUSD: obtenerTotalVenta(v),
+      montoConIncremento: obtenerTotalVentaParaCaja(v),
+    },
+  ];
+};
+
+/** Etiqueta corta del pago: "Mixto" cuando la venta tiene varias porciones. */
+export const obtenerEtiquetaPagoVenta = (v: Venta): string =>
+  v.esPagoMixto || (v.pagos?.length ?? 0) > 1 ? 'Mixto' : v.metodoPago;
+
+/** Desglose legible de los pagos para tablas, tickets y exportaciones. */
+export const obtenerDesglosePagoVenta = (v: Venta): string => {
+  const pagos = obtenerPagosVenta(v);
+  if (pagos.length <= 1) return v.metodoPago;
+  return pagos
+    .map(pago => {
+      const monto = pago.montoConIncremento ?? pago.montoUSD;
+      const incremento =
+        (pago.porcentajeIncremento ?? 0) > 0 ? ` (+${pago.porcentajeIncremento}%)` : '';
+      return `${pago.metodoPago}: $${monto.toFixed(2)}${incremento}`;
+    })
+    .join(' + ');
 };
 
 /** Obtiene la ganancia neta unificada (sobre el precio base) */

@@ -1,6 +1,6 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { Producto, Venta, GastoOperativo, CierreCaja, esVentaMultiProducto, obtenerTotalVentaCobrada, obtenerIncrementoVenta, obtenerGananciaVentaConIncremento } from '@/types';
+import { Producto, Venta, GastoOperativo, CierreCaja, esVentaMultiProducto, obtenerTotalVenta, obtenerTotalVentaCobrada, obtenerIncrementoVenta, obtenerGananciaVentaConIncremento, obtenerDesglosePagoVenta } from '@/types';
 import { obtenerDescripcionGasto } from '@/utils/gastos';
 import { METODOS_PAGO } from '@/utils/caja';
 
@@ -270,12 +270,34 @@ export const exportarVentasPdf = async (
     const esAnulada = !!v.anulada;
 
     if (esVentaMultiProducto(v)) {
+      const tieneDesglose = (v.pagos?.length ?? 0) > 0;
+      const totalBaseVenta = obtenerTotalVenta(v);
+      const incrementoVenta = obtenerIncrementoVenta(v);
+      const totalBsVenta = (v.pagos ?? []).reduce((acc, pago) => acc + (pago.montoBs ?? 0), 0);
+      const desglosePago = tieneDesglose ? obtenerDesglosePagoVenta(v) : v.metodoPago;
+
       v.items!.forEach((item) => {
-        const precioUnitario = item.precioConIncremento ?? item.precioVentaFinal;
-        const totalVentaUSD = Math.round(precioUnitario * item.cantidadVendida * 100) / 100;
-        const incremento = Math.round((precioUnitario - item.precioVentaFinal) * item.cantidadVendida * 100) / 100;
-        const ganancia = Math.round((item.gananciaNeta + incremento) * 100) / 100;
-        const totalVentaBS = totalVentaUSD * tasa;
+        let precioUnitario: number;
+        let totalVentaUSD: number;
+        let incremento: number;
+        let ganancia: number;
+        let totalVentaBS: number;
+
+        if (tieneDesglose) {
+          const baseItem = Math.round(item.precioVentaFinal * item.cantidadVendida * 100) / 100;
+          const proporcion = totalBaseVenta > 0 ? baseItem / totalBaseVenta : 0;
+          incremento = Math.round(incrementoVenta * proporcion * 100) / 100;
+          precioUnitario = item.precioVentaFinal;
+          totalVentaUSD = Math.round((baseItem + incremento) * 100) / 100;
+          ganancia = Math.round((item.gananciaNeta + incremento) * 100) / 100;
+          totalVentaBS = Math.round(totalBsVenta * proporcion * 100) / 100;
+        } else {
+          precioUnitario = item.precioConIncremento ?? item.precioVentaFinal;
+          totalVentaUSD = Math.round(precioUnitario * item.cantidadVendida * 100) / 100;
+          incremento = Math.round((precioUnitario - item.precioVentaFinal) * item.cantidadVendida * 100) / 100;
+          ganancia = Math.round((item.gananciaNeta + incremento) * 100) / 100;
+          totalVentaBS = totalVentaUSD * tasa;
+        }
 
         if (!esAnulada) {
           totalUnidades += item.cantidadVendida;
@@ -295,7 +317,7 @@ export const exportarVentasPdf = async (
           `$${totalVentaUSD.toFixed(2)}`,
           `Bs. ${totalVentaBS.toFixed(2)}`,
           `$${ganancia.toFixed(2)}`,
-          v.metodoPago,
+          desglosePago,
           esAnulada ? 'ANULADA' : 'COMPLETADA',
         ]);
       });
@@ -304,7 +326,11 @@ export const exportarVentasPdf = async (
       const totalVentaUSD = obtenerTotalVentaCobrada(v);
       const incremento = obtenerIncrementoVenta(v);
       const ganancia = obtenerGananciaVentaConIncremento(v);
-      const totalVentaBS = totalVentaUSD * tasa;
+      const tieneDesglose = (v.pagos?.length ?? 0) > 0;
+      const totalVentaBS = tieneDesglose
+        ? (v.pagos ?? []).reduce((acc, pago) => acc + (pago.montoBs ?? 0), 0)
+        : totalVentaUSD * tasa;
+      const desglosePago = tieneDesglose ? obtenerDesglosePagoVenta(v) : v.metodoPago;
 
       if (!esAnulada) {
         totalUnidades += cantidad;
@@ -324,7 +350,7 @@ export const exportarVentasPdf = async (
         `$${totalVentaUSD.toFixed(2)}`,
         `Bs. ${totalVentaBS.toFixed(2)}`,
         `$${ganancia.toFixed(2)}`,
-        v.metodoPago,
+        desglosePago,
         esAnulada ? 'ANULADA' : 'COMPLETADA',
       ]);
     }
@@ -585,11 +611,29 @@ export const exportarReporteFinancieroPdf = async (
   const ventasBody: string[][] = [];
 
   ventasValidas.forEach((v) => {
+    const tieneDesglose = (v.pagos?.length ?? 0) > 0;
+    const desglosePago = tieneDesglose ? obtenerDesglosePagoVenta(v) : v.metodoPago;
+    const totalBaseVenta = obtenerTotalVenta(v);
+    const incrementoVenta = obtenerIncrementoVenta(v);
+
     if (esVentaMultiProducto(v)) {
       v.items!.forEach((item) => {
-        const precioUnitario = item.precioConIncremento ?? item.precioVentaFinal;
-        const totalVentaUSD = Math.round(precioUnitario * item.cantidadVendida * 100) / 100;
-        const incremento = Math.round((precioUnitario - item.precioVentaFinal) * item.cantidadVendida * 100) / 100;
+        let precioUnitario: number;
+        let totalVentaUSD: number;
+        let incremento: number;
+
+        if (tieneDesglose) {
+          const baseItem = Math.round(item.precioVentaFinal * item.cantidadVendida * 100) / 100;
+          const proporcion = totalBaseVenta > 0 ? baseItem / totalBaseVenta : 0;
+          incremento = Math.round(incrementoVenta * proporcion * 100) / 100;
+          precioUnitario = item.precioVentaFinal;
+          totalVentaUSD = Math.round((baseItem + incremento) * 100) / 100;
+        } else {
+          precioUnitario = item.precioConIncremento ?? item.precioVentaFinal;
+          totalVentaUSD = Math.round(precioUnitario * item.cantidadVendida * 100) / 100;
+          incremento = Math.round((precioUnitario - item.precioVentaFinal) * item.cantidadVendida * 100) / 100;
+        }
+
         ventasBody.push([
           v.id ? `#${v.id.slice(-6).toUpperCase()}` : 'N/A',
           formatearFechaPdf(v.fecha),
@@ -598,7 +642,7 @@ export const exportarReporteFinancieroPdf = async (
           `$${precioUnitario.toFixed(2)}`,
           `$${incremento.toFixed(2)}`,
           `$${totalVentaUSD.toFixed(2)}`,
-          v.metodoPago,
+          desglosePago,
         ]);
       });
     } else {
@@ -612,7 +656,7 @@ export const exportarReporteFinancieroPdf = async (
         `$${(totalVentaUSD / cantidad).toFixed(2)}`,
         `$${obtenerIncrementoVenta(v).toFixed(2)}`,
         `$${totalVentaUSD.toFixed(2)}`,
-        v.metodoPago,
+        desglosePago,
       ]);
     }
   });

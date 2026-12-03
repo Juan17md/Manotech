@@ -337,16 +337,20 @@ describe('TiendaContext - Ventas', () => {
     ).rejects.toThrow(/No hay stock suficiente/);
   });
 
-  it('registrarVenta aplica incremento individual por producto en métodos Bs y conserva el base', async () => {
+  it('registrarVenta aplica el incremento solo a la porción pagada en Bs', async () => {
     mockTransaccion(10);
     const tienda = await obtenerTienda();
 
     await tienda.registrarVenta({
       items: [
-        { productoId: 'p1', nombreProducto: 'Cargador', cantidadVendida: 1, precioVentaFinal: 10, porcentajeIncremento: 30 },
-        { productoId: 'p2', nombreProducto: 'Cable', cantidadVendida: 1, precioVentaFinal: 5, porcentajeIncremento: 0 },
+        { productoId: 'p1', nombreProducto: 'Cargador', cantidadVendida: 1, precioVentaFinal: 10 },
+        { productoId: 'p2', nombreProducto: 'Cable', cantidadVendida: 1, precioVentaFinal: 5 },
       ],
-      metodoPago: 'Punto',
+      pagos: [
+        { metodoPago: 'Efectivo', montoUSD: 5 },
+        { metodoPago: 'Punto', montoUSD: 10, porcentajeIncremento: 30 },
+      ],
+      tasaBCV: 40,
     });
 
     const transaccion = (await mocks.runTransaction.mock.results[0].value) as TransaccionSimulada;
@@ -356,29 +360,51 @@ describe('TiendaContext - Ventas', () => {
       totalUSD: 15,
       totalConIncremento: 18,
       gananciaNetaTotal: 5,
+      esPagoMixto: true,
+      tasaBCV: 40,
     });
-    expect(datosVenta.items[0]).toMatchObject({
-      precioVentaFinal: 10,
-      porcentajeIncremento: 30,
-      precioConIncremento: 13,
-    });
+    expect(datosVenta.pagos).toEqual([
+      { metodoPago: 'Efectivo', montoUSD: 5, montoConIncremento: 5 },
+      { metodoPago: 'Punto', montoUSD: 10, porcentajeIncremento: 30, montoConIncremento: 13, montoBs: 520 },
+    ]);
+    expect(datosVenta.items[0].porcentajeIncremento).toBeUndefined();
     expect(datosVenta.items[1].porcentajeIncremento).toBeUndefined();
   });
 
-  it('registrarVenta ignora incremento si el método de pago no es en Bs', async () => {
+  it('registrarVenta exige tasa BCV cuando hay pagos en bolívares', async () => {
     mockTransaccion(10);
     const tienda = await obtenerTienda();
 
-    await tienda.registrarVenta({
-      items: [{ productoId: 'p1', nombreProducto: 'Cargador', cantidadVendida: 1, precioVentaFinal: 10, porcentajeIncremento: 30 }],
-      metodoPago: 'Efectivo',
-    });
+    await expect(
+      tienda.registrarVenta({
+        items: [{ productoId: 'p1', nombreProducto: 'Cargador', cantidadVendida: 1, precioVentaFinal: 10 }],
+        pagos: [{ metodoPago: 'Punto', montoUSD: 10 }],
+      })
+    ).rejects.toThrow(/tasa BCV es obligatoria/i);
+  });
 
-    const transaccion = (await mocks.runTransaction.mock.results[0].value) as TransaccionSimulada;
-    const [, datosVenta] = transaccion.set.mock.calls[0];
-    expect(datosVenta.totalUSD).toBe(10);
-    expect(datosVenta.totalConIncremento).toBeUndefined();
-    expect(datosVenta.items[0].porcentajeIncremento).toBeUndefined();
+  it('registrarVenta rechaza pagos que no cuadran con el total', async () => {
+    mockTransaccion(10);
+    const tienda = await obtenerTienda();
+
+    await expect(
+      tienda.registrarVenta({
+        items: [{ productoId: 'p1', nombreProducto: 'Cargador', cantidadVendida: 1, precioVentaFinal: 10 }],
+        pagos: [{ metodoPago: 'Efectivo', montoUSD: 8 }],
+      })
+    ).rejects.toThrow(/no coinciden con el total/i);
+  });
+
+  it('registrarVenta rechaza incrementos en métodos que no son en Bs', async () => {
+    mockTransaccion(10);
+    const tienda = await obtenerTienda();
+
+    await expect(
+      tienda.registrarVenta({
+        items: [{ productoId: 'p1', nombreProducto: 'Cargador', cantidadVendida: 1, precioVentaFinal: 10 }],
+        pagos: [{ metodoPago: 'Efectivo', montoUSD: 10, porcentajeIncremento: 30 }],
+      })
+    ).rejects.toThrow(/Solo los pagos en bolívares admiten incremento/i);
   });
 });
 

@@ -1,4 +1,4 @@
-import { MetodoPago, Venta, RetiroCaja, GastoOperativo, MontosPorMetodo, obtenerTotalVentaParaCaja } from '@/types';
+import { MetodoPago, Venta, RetiroCaja, GastoOperativo, MontosPorMetodo, obtenerPagosVenta } from '@/types';
 
 export const METODOS_PAGO: { value: MetodoPago; label: string }[] = [
   { value: 'Efectivo', label: 'Efectivo' },
@@ -31,8 +31,10 @@ export function agruparVentasPorMetodo(ventas: Venta[], inicio: Date, fin: Date)
     if (v.anulada) return;
     const fecha = new Date(v.fecha);
     if (fecha < inicio || fecha > fin) return;
-    const total = obtenerTotalVentaParaCaja(v);
-    agrupado[v.metodoPago] = redondear((agrupado[v.metodoPago] ?? 0) + total);
+    obtenerPagosVenta(v).forEach(pago => {
+      const monto = pago.montoConIncremento ?? pago.montoUSD;
+      agrupado[pago.metodoPago] = redondear((agrupado[pago.metodoPago] ?? 0) + monto);
+    });
   });
   return agrupado;
 }
