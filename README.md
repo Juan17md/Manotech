@@ -21,7 +21,7 @@
 
 ## Visión general
 
-**MANOTECH** es una plataforma administrativa de uso interno para el control operativo de una tienda de tecnología móvil. Centraliza inventario, ventas, caja, finanzas, historial y personal en una interfaz única, con sincronización en tiempo real sobre **Firebase Firestore** y control de acceso por roles.
+**MANOTECH** es una plataforma administrativa de uso interno para el control operativo de una tienda de tecnología móvil. Centraliza inventario, ventas, caja, finanzas, estadísticas, historial y personal en una interfaz única, con sincronización en tiempo real sobre **Firebase Firestore** y control de acceso por roles.
 
 El proyecto nace con una filosofía clara: **operaciones atómicas, trazabilidad contable y una experiencia de mostrador rápida**, tanto en escritorio como en tablet y móvil.
 
@@ -75,7 +75,7 @@ graph TD
 ```
 
 - **`src/app`**: rutas, layouts y endpoints (`/api/usuarios`, `/api/backup`, webhook de Sentry).
-- **`src/components`**: módulos por dominio (inventario, finanzas, caja, usuarios, shared).
+- **`src/components`**: módulos por dominio (inventario, finanzas, caja, estadísticas, usuarios, shared).
 - **`src/context`**: sincronización en tiempo real con Firestore y acciones de negocio.
 - **`src/services`**: inicialización de Firebase cliente/Admin y utilidades de Drive.
 - **`src/utils`**: cálculos de caja, fechas, formatos y exportaciones.
@@ -109,7 +109,7 @@ Los tokens viven en `src/app/globals.css` y se consumen como utilidades de Tailw
 ## Modelo de permisos
 
 - **`admin`**: acceso total, incluida la gestión de usuarios y cierres contables.
-- **`operador`**: acceso a inventario, ventas, caja, finanzas e historial.
+- **`operador`**: acceso a inventario, ventas, caja, finanzas, estadísticas e historial.
 - Los usuarios bloqueados se redirigen a `/bloqueado`.
 - El primer inicio de un operador fuerza el cambio de contraseña en `/cambiar-contrasena`.
 
