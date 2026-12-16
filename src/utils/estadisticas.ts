@@ -4,21 +4,21 @@ import { formatearRangoCorto, formatearSemana, getFinSemana, getInicioSemana } f
 export const DIAS_SEMANA_CORTOS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 export const DIAS_SEMANA_LARGOS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 
-export interface DiaComparado {
+export interface DiaSemana {
   fecha: Date;
   diaCorto: string;
   diaLargo: string;
   monto: number;
 }
 
-export interface SemanaComparada {
+export interface SemanaVentas {
   inicio: Date;
   fin: Date;
   etiqueta: string;
   etiquetaLarga: string;
   esActual: boolean;
   total: number;
-  dias: DiaComparado[];
+  dias: DiaSemana[];
 }
 
 const redondear = (valor: number): number => Math.round(valor * 100) / 100;
@@ -52,41 +52,32 @@ export function agruparVentasPorDia(ventas: Venta[]): Map<string, number> {
 }
 
 /**
- * Construye la comparativa de ventas diarias de las últimas `cantidadSemanas`
- * semanas, terminando en la semana de `semanaFinal`. Devuelve las semanas de la
- * más antigua a la más reciente, cada una con sus siete días (lunes a domingo).
+ * Devuelve las ventas diarias (lunes a domingo) de la semana seleccionada,
+ * con el monto cobrado por día y el total semanal.
  */
-export function calcularComparativaSemanal(
-  ventas: Venta[],
-  semanaFinal: Date,
-  cantidadSemanas = 4
-): SemanaComparada[] {
-  const totalSemanas = Math.max(1, Math.floor(cantidadSemanas));
-  const fin = getInicioSemana(semanaFinal);
+export function calcularSemanaVentasDiarias(ventas: Venta[], semanaSeleccionada: Date): SemanaVentas {
+  const inicio = getInicioSemana(semanaSeleccionada);
+  const fin = getFinSemana(inicio);
   const ventasPorDia = agruparVentasPorDia(ventas);
   const inicioSemanaActual = getInicioSemana(new Date());
 
-  return Array.from({ length: totalSemanas }, (_, indice) => {
-    const inicio = sumarDias(fin, -(totalSemanas - 1 - indice) * 7);
-
-    const dias: DiaComparado[] = DIAS_SEMANA_CORTOS.map((diaCorto, diaIndice) => {
-      const fecha = sumarDias(inicio, diaIndice);
-      return {
-        fecha,
-        diaCorto,
-        diaLargo: DIAS_SEMANA_LARGOS[diaIndice],
-        monto: redondear(ventasPorDia.get(claveDia(fecha)) ?? 0),
-      };
-    });
-
+  const dias: DiaSemana[] = DIAS_SEMANA_CORTOS.map((diaCorto, indice) => {
+    const fecha = sumarDias(inicio, indice);
     return {
-      inicio,
-      fin: getFinSemana(inicio),
-      etiqueta: formatearRangoCorto(inicio, getFinSemana(inicio)),
-      etiquetaLarga: formatearSemana(inicio),
-      esActual: inicio.getTime() === inicioSemanaActual.getTime(),
-      total: redondear(dias.reduce((acc, dia) => acc + dia.monto, 0)),
-      dias,
+      fecha,
+      diaCorto,
+      diaLargo: DIAS_SEMANA_LARGOS[indice],
+      monto: redondear(ventasPorDia.get(claveDia(fecha)) ?? 0),
     };
   });
+
+  return {
+    inicio,
+    fin,
+    etiqueta: formatearRangoCorto(inicio, fin),
+    etiquetaLarga: formatearSemana(inicio),
+    esActual: inicio.getTime() === inicioSemanaActual.getTime(),
+    total: redondear(dias.reduce((acc, dia) => acc + dia.monto, 0)),
+    dias,
+  };
 }
