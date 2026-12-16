@@ -103,6 +103,33 @@ export function calcularResumenCaja(ventas: Venta[], retiros: RetiroCaja[], gast
 }
 
 /**
+ * Resumen diario de caja: el saldo arranca en 0 y suma únicamente las ventas
+ * no anuladas del día. No descuenta retiros ni gastos, y no aplica saldos
+ * iniciales (la vista Diario mide el ingreso del día, no el acumulado).
+ */
+export function calcularResumenCajaDiario(ventas: Venta[], inicio: Date, fin: Date): ResumenCajaSemana {
+  const ventasPorMetodo = agruparVentasPorMetodo(ventas, inicio, fin);
+
+  const saldo: MontosPorMetodo = {};
+  METODOS_PAGO.forEach(({ value }) => {
+    saldo[value] = redondear(ventasPorMetodo[value] ?? 0);
+  });
+
+  const totalVentas = sumarMontos(ventasPorMetodo);
+
+  return {
+    ventas: ventasPorMetodo,
+    retiros: {},
+    gastos: {},
+    saldo,
+    totalVentas,
+    totalRetiros: 0,
+    totalGastos: 0,
+    totalSaldo: totalVentas,
+  };
+}
+
+/**
  * Suma los saldos iniciales configurados por método al resumen acumulado.
  * Se usa únicamente en la vista Total, ya que el saldo inicial representa
  * el punto de partida histórico de la caja.

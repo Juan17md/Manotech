@@ -5,13 +5,17 @@ import { useTienda } from '@/context/TiendaContext';
 import { CierreCaja, MetodoPago, RetiroCaja } from '@/types';
 import {
   Wallet, TrendingUp, TrendingDown, Plus, Trash2, ClipboardCheck,
-  ChevronLeft, ChevronRight, ArrowDownRight, Minus, Receipt, SlidersHorizontal,
+  ChevronLeft, ChevronRight, ArrowDownRight, Minus, Receipt, SlidersHorizontal, CalendarDays,
 } from 'lucide-react';
-import { getInicioSemana, getInicioSemanaMasAntigua, getSemanaAnterior, getSemanaSiguiente, formatearSemana, esSemanaActual } from '@/utils/fechas';
-import { METODOS_PAGO, METODO_COLORS, calcularResumenCaja, calcularResumenCajaTotal, aplicarSaldosIniciales, nombreMetodo } from '@/utils/caja';
+import {
+  getInicioSemana, getInicioSemanaMasAntigua, getSemanaAnterior, getSemanaSiguiente, formatearSemana, esSemanaActual,
+  getInicioDia, getFinDia, getDiaAnterior, getDiaSiguiente, getInicioDiaMasAntiguo, formatearDia, esDiaActual,
+} from '@/utils/fechas';
+import { METODOS_PAGO, METODO_COLORS, calcularResumenCaja, calcularResumenCajaTotal, calcularResumenCajaDiario, aplicarSaldosIniciales, nombreMetodo } from '@/utils/caja';
 import BotonExportar from '@/components/shared/BotonExportar';
 import ModalRetiro from '@/components/caja/ModalRetiro';
 import ModalSaldosIniciales from '@/components/caja/ModalSaldosIniciales';
+import ModalCalendario from '@/components/caja/ModalCalendario';
 import ModalCierre from '@/components/caja/ModalCierre';
 import HistorialCierres from '@/components/caja/HistorialCierres';
 import Toast, { MensajeToast } from '@/components/shared/Toast';
@@ -22,7 +26,9 @@ export default function CajaPage() {
   const { ventas, retiros, gastos, cierres, saldosIniciales, tasaBCV, eliminarRetiro } = useTienda();
 
   const [semanaSeleccionada, setSemanaSeleccionada] = useState(() => getInicioSemana(new Date()));
-  const [modoSaldo, setModoSaldo] = useState<'semanal' | 'total'>('semanal');
+  const [modoSaldo, setModoSaldo] = useState<'diario' | 'semanal' | 'total'>('semanal');
+  const [diaSeleccionado, setDiaSeleccionado] = useState(() => getInicioDia(new Date()));
+  const [modalCalendarioOpen, setModalCalendarioOpen] = useState(false);
   const [modalRetiroOpen, setModalRetiroOpen] = useState(false);
   const [modalSaldosOpen, setModalSaldosOpen] = useState(false);
   const [modalCierreOpen, setModalCierreOpen] = useState(false);
@@ -42,6 +48,10 @@ export default function CajaPage() {
   const semanaSiguiente = () => setSemanaSeleccionada(s => getSemanaSiguiente(s));
   const irSemanaActual = () => setSemanaSeleccionada(getInicioSemana(new Date()));
 
+  const diaAnterior = () => setDiaSeleccionado(d => getDiaAnterior(d));
+  const diaSiguiente = () => setDiaSeleccionado(d => getDiaSiguiente(d));
+  const irDiaActual = () => setDiaSeleccionado(getInicioDia(new Date()));
+
   const inicioSemana = useMemo(() => getInicioSemana(semanaSeleccionada), [semanaSeleccionada]);
   const claveSemana = inicioSemana.toISOString();
 
@@ -56,10 +66,16 @@ export default function CajaPage() {
     [ventas, retiros, gastos]
   );
 
-  const resumenVisible = useMemo(
-    () => modoSaldo === 'total' ? aplicarSaldosIniciales(resumenTotal, saldosIniciales) : resumen,
-    [modoSaldo, resumenTotal, resumen, saldosIniciales]
+  const resumenDiario = useMemo(
+    () => calcularResumenCajaDiario(ventas, getInicioDia(diaSeleccionado), getFinDia(diaSeleccionado)),
+    [ventas, diaSeleccionado]
   );
+
+  const resumenVisible = useMemo(() => {
+    if (modoSaldo === 'total') return aplicarSaldosIniciales(resumenTotal, saldosIniciales);
+    if (modoSaldo === 'diario') return resumenDiario;
+    return resumen;
+  }, [modoSaldo, resumenTotal, resumenDiario, resumen, saldosIniciales]);
 
   const cierreDeSemana = useMemo(
     () => cierres.find(c => c.semanaInicio === claveSemana) ?? null,
@@ -86,6 +102,21 @@ export default function CajaPage() {
   );
 
   const esInicioDelHistorial = inicioSemanaMasAntigua !== null && inicioSemana <= inicioSemanaMasAntigua;
+
+  const diaMasAntiguo = useMemo(
+    () => getInicioDiaMasAntiguo([
+      ...ventas.map(v => v.fecha),
+      ...retiros.map(r => r.fecha),
+      ...gastos.map(g => g.fecha),
+      ...cierres.map(c => c.semanaInicio),
+    ]),
+    [ventas, retiros, gastos, cierres]
+  );
+
+  const esInicioDelHistorialDiario =
+    diaMasAntiguo !== null && diaSeleccionado.getTime() <= diaMasAntiguo.getTime();
+
+  const esDiaSeleccionadoActual = esDiaActual(diaSeleccionado);
 
   const noEsSemanaActual = !esSemanaActual(semanaSeleccionada);
 
@@ -318,7 +349,7 @@ export default function CajaPage() {
             <div className="p-1 glass-panel rounded-xl flex shrink-0">
               <button
                 onClick={() => setModoSaldo('total')}
-                className={`px-4 sm:px-5 py-2 rounded-lg text-sm font-bold transition-all duration-300 ${
+                className={`px-3 sm:px-5 py-2 rounded-lg text-sm font-bold transition-all duration-300 ${
                   modoSaldo === 'total'
                     ? 'bg-acento-primario text-white shadow-md shadow-acento-primario/20'
                     : 'text-texto-secundario hover:text-texto-primario hover:bg-superficie-hover'
@@ -328,7 +359,7 @@ export default function CajaPage() {
               </button>
               <button
                 onClick={() => setModoSaldo('semanal')}
-                className={`px-4 sm:px-5 py-2 rounded-lg text-sm font-bold transition-all duration-300 ${
+                className={`px-3 sm:px-5 py-2 rounded-lg text-sm font-bold transition-all duration-300 ${
                   modoSaldo === 'semanal'
                     ? 'bg-acento-primario text-white shadow-md shadow-acento-primario/20'
                     : 'text-texto-secundario hover:text-texto-primario hover:bg-superficie-hover'
@@ -336,19 +367,78 @@ export default function CajaPage() {
               >
                 Semanal
               </button>
+              <button
+                onClick={() => setModoSaldo('diario')}
+                className={`px-3 sm:px-5 py-2 rounded-lg text-sm font-bold transition-all duration-300 ${
+                  modoSaldo === 'diario'
+                    ? 'bg-acento-primario text-white shadow-md shadow-acento-primario/20'
+                    : 'text-texto-secundario hover:text-texto-primario hover:bg-superficie-hover'
+                }`}
+              >
+                Diario
+              </button>
             </div>
           </div>
         </div>
 
+        {modoSaldo === 'diario' && (
+          <div className="glass-panel px-4 py-3 rounded-xl flex items-center justify-between gap-2">
+            <button
+              onClick={diaAnterior}
+              disabled={esInicioDelHistorialDiario}
+              className="p-2 rounded-lg hover:bg-superficie-hover text-texto-secundario hover:text-texto-primario transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+              aria-label="Día anterior"
+            >
+              <ChevronLeft size={20} />
+            </button>
+
+            <div className="flex flex-col items-center gap-1 min-w-0">
+              {esDiaSeleccionadoActual && (
+                <span className="text-[10px] font-bold text-exito bg-exito/10 px-2 py-0.5 rounded-md tracking-wide">Día Actual</span>
+              )}
+              <span className="font-titulos font-bold text-sm sm:text-base text-texto-primario capitalize text-center">
+                {formatearDia(diaSeleccionado)}
+              </span>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  onClick={() => setModalCalendarioOpen(true)}
+                  className="flex items-center gap-1 text-[10px] font-bold text-acento-primario bg-acento-primario/10 px-2.5 py-1 rounded-md hover:bg-acento-primario/20 transition-colors tracking-wide"
+                >
+                  <CalendarDays size={12} /> Elegir día
+                </button>
+                {!esDiaSeleccionadoActual && (
+                  <button
+                    onClick={irDiaActual}
+                    className="text-[10px] font-bold text-acento-primario bg-acento-primario/10 px-2.5 py-1 rounded-md hover:bg-acento-primario/20 transition-colors tracking-wide"
+                  >
+                    ← Volver a Hoy
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <button
+              onClick={diaSiguiente}
+              disabled={esDiaSeleccionadoActual}
+              className="p-2 rounded-lg hover:bg-superficie-hover text-texto-secundario hover:text-texto-primario transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+              aria-label="Día siguiente"
+            >
+              <ChevronRight size={20} />
+            </button>
+          </div>
+        )}
+
         <div className="glass-panel p-5 md:p-6 rounded-2xl">
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
-              <p className="text-xs sm:text-sm font-medium text-texto-secundario mb-1">Saldo Total Actual</p>
+              <p className="text-xs sm:text-sm font-medium text-texto-secundario mb-1">
+                {modoSaldo === 'diario' ? 'Ingresos del Día' : 'Saldo Total Actual'}
+              </p>
               <h3 className="font-cifras font-bold text-2xl sm:text-3xl text-texto-primario truncate">
                 ${resumenVisible.totalSaldo.toFixed(2)}
               </h3>
               <p className="text-[11px] text-texto-secundario mt-1">
-                Suma de todos los métodos · {modoSaldo === 'total' ? 'Total' : 'Semanal'}
+                Suma de todos los métodos · {modoSaldo === 'total' ? 'Total' : modoSaldo === 'diario' ? 'Diario' : 'Semanal'}
               </p>
             </div>
             <div className="p-3 sm:p-4 rounded-xl bg-acento-primario/10 text-acento-primario shrink-0">
@@ -389,17 +479,23 @@ export default function CajaPage() {
                 )}
                 <div className="flex flex-col gap-1 text-xs">
                   <span className="flex justify-between text-texto-secundario">
-                    <span className="flex items-center gap-1"><TrendingUp size={12} className="text-exito" /> Ventas</span>
+                    <span className="flex items-center gap-1">
+                      <TrendingUp size={12} className="text-exito" /> {modoSaldo === 'diario' ? 'Ventas del día' : 'Ventas'}
+                    </span>
                     <span className="font-cifras text-exito">${ventasMetodo.toFixed(2)}</span>
                   </span>
-                  <span className="flex justify-between text-texto-secundario">
-                    <span className="flex items-center gap-1"><TrendingDown size={12} className="text-acento-aviso" /> Retiros</span>
-                    <span className="font-cifras text-acento-aviso">-${retirosMetodo.toFixed(2)}</span>
-                  </span>
-                  <span className="flex justify-between text-texto-secundario">
-                    <span className="flex items-center gap-1"><Receipt size={12} className="text-peligro" /> Gastos</span>
-                    <span className="font-cifras text-peligro">-${gastosMetodo.toFixed(2)}</span>
-                  </span>
+                  {modoSaldo !== 'diario' && (
+                    <>
+                      <span className="flex justify-between text-texto-secundario">
+                        <span className="flex items-center gap-1"><TrendingDown size={12} className="text-acento-aviso" /> Retiros</span>
+                        <span className="font-cifras text-acento-aviso">-${retirosMetodo.toFixed(2)}</span>
+                      </span>
+                      <span className="flex justify-between text-texto-secundario">
+                        <span className="flex items-center gap-1"><Receipt size={12} className="text-peligro" /> Gastos</span>
+                        <span className="font-cifras text-peligro">-${gastosMetodo.toFixed(2)}</span>
+                      </span>
+                    </>
+                  )}
                 </div>
               </div>
             );
@@ -530,6 +626,16 @@ export default function CajaPage() {
       <ModalRetiro isOpen={modalRetiroOpen} onClose={() => setModalRetiroOpen(false)} onNotify={setToastMessage} />
       {modalSaldosOpen && (
         <ModalSaldosIniciales isOpen onClose={() => setModalSaldosOpen(false)} onNotify={setToastMessage} />
+      )}
+      {modalCalendarioOpen && (
+        <ModalCalendario
+          isOpen
+          fechaSeleccionada={diaSeleccionado}
+          fechaMinima={diaMasAntiguo}
+          fechaMaxima={getInicioDia(new Date())}
+          onSeleccionar={setDiaSeleccionado}
+          onClose={() => setModalCalendarioOpen(false)}
+        />
       )}
       <ModalCierre
         key={`${cierreSeleccionado?.id ?? 'nuevo'}-${modalCierreOpen ? 'abierto' : 'cerrado'}`}
