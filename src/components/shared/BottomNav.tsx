@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, PackageSearch, CircleDollarSign, History, Users, Wallet, UserRound } from 'lucide-react';
+import { LayoutDashboard, PackageSearch, CircleDollarSign, History, Users, Wallet, UserRound, BarChart3 } from 'lucide-react';
 import { useTienda } from '@/context/TiendaContext';
 
 const navItems = [
@@ -10,6 +10,7 @@ const navItems = [
   { href: '/inventario', label: 'Stock', icon: PackageSearch },
   { href: '/dashboard', label: 'Inicio', icon: LayoutDashboard },
   { href: '/finanzas', label: 'Finanzas', icon: CircleDollarSign },
+  { href: '/estadisticas', label: 'Stats', icon: BarChart3 },
   { href: '/clientes', label: 'Clientes', icon: UserRound },
   { href: '/historial', label: 'Historial', icon: History },
 ];
@@ -29,7 +30,7 @@ export default function BottomNav() {
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center justify-center flex-1 h-full gap-0.5 transition-all relative ${
+              className={`flex flex-col items-center justify-center flex-1 min-w-0 px-0.5 h-full gap-0.5 transition-all relative ${
                 isActive
                   ? 'text-acento-primario'
                   : 'text-texto-secundario active:text-texto-primario'
@@ -41,7 +42,7 @@ export default function BottomNav() {
               <div className={`p-1 rounded-lg transition-transform ${isActive ? 'scale-110 bg-acento-tenue' : ''}`}>
                 <Icon size={19} strokeWidth={isActive ? 2.5 : 2} />
               </div>
-              <span className={`text-[10px] leading-none ${isActive ? 'font-bold' : 'font-medium'}`}>
+              <span className={`w-full text-center truncate text-[9px] tracking-tighter leading-none ${isActive ? 'font-bold' : 'font-medium'}`}>
                 {item.label}
               </span>
             </Link>
@@ -51,7 +52,7 @@ export default function BottomNav() {
         {rol === 'admin' && (
           <Link
             href="/usuarios"
-            className={`flex flex-col items-center justify-center flex-1 h-full gap-0.5 transition-all relative ${
+            className={`flex flex-col items-center justify-center flex-1 min-w-0 px-0.5 h-full gap-0.5 transition-all relative ${
               pathname.startsWith('/usuarios')
                 ? 'text-acento-primario'
                 : 'text-texto-secundario active:text-texto-primario'
@@ -63,7 +64,7 @@ export default function BottomNav() {
             <div className={`p-1 rounded-lg transition-transform ${pathname.startsWith('/usuarios') ? 'scale-110 bg-acento-tenue' : ''}`}>
               <Users size={19} strokeWidth={pathname.startsWith('/usuarios') ? 2.5 : 2} />
             </div>
-            <span className={`text-[10px] leading-none ${pathname.startsWith('/usuarios') ? 'font-bold' : 'font-medium'}`}>
+            <span className={`w-full text-center truncate text-[9px] tracking-tighter leading-none ${pathname.startsWith('/usuarios') ? 'font-bold' : 'font-medium'}`}>
               Usuarios
             </span>
           </Link>
