@@ -6,6 +6,13 @@ import {
   getSemanaSiguiente,
   formatearSemana,
   esSemanaActual,
+  getInicioDia,
+  getFinDia,
+  getDiaAnterior,
+  getDiaSiguiente,
+  formatearDia,
+  esDiaActual,
+  getInicioDiaMasAntiguo,
 } from '@/utils/fechas';
 
 describe('getInicioSemana', () => {
@@ -67,5 +74,70 @@ describe('esSemanaActual', () => {
     const otra = new Date();
     otra.setDate(otra.getDate() - 14);
     expect(esSemanaActual(otra)).toBe(false);
+  });
+});
+
+describe('getInicioDia y getFinDia', () => {
+  it('getInicioDia devuelve el mismo día a las 00:00', () => {
+    const inicio = getInicioDia(new Date('2026-08-05T15:30:45.123'));
+    expect(inicio.getHours()).toBe(0);
+    expect(inicio.getMinutes()).toBe(0);
+    expect(inicio.getMilliseconds()).toBe(0);
+    expect(inicio.toDateString()).toBe(new Date(2026, 7, 5).toDateString());
+  });
+
+  it('getFinDia devuelve el mismo día a las 23:59:59.999', () => {
+    const fin = getFinDia(new Date('2026-08-05T00:00:00'));
+    expect(fin.getHours()).toBe(23);
+    expect(fin.getMinutes()).toBe(59);
+    expect(fin.getMilliseconds()).toBe(999);
+    expect(fin.toDateString()).toBe(new Date(2026, 7, 5).toDateString());
+  });
+});
+
+describe('getDiaAnterior y getDiaSiguiente', () => {
+  it('getDiaAnterior devuelve el día anterior a las 00:00', () => {
+    const anterior = getDiaAnterior(new Date('2026-08-01T18:00:00'));
+    expect(anterior.toDateString()).toBe(new Date(2026, 6, 31).toDateString());
+    expect(anterior.getHours()).toBe(0);
+  });
+
+  it('getDiaSiguiente devuelve el día siguiente a las 00:00', () => {
+    const siguiente = getDiaSiguiente(new Date('2026-08-31T09:00:00'));
+    expect(siguiente.toDateString()).toBe(new Date(2026, 8, 1).toDateString());
+    expect(siguiente.getHours()).toBe(0);
+  });
+});
+
+describe('formatearDia', () => {
+  it('formatea el día con nombre de la semana en español', () => {
+    const texto = formatearDia(new Date('2026-08-05T00:00:00'));
+    expect(texto).toMatch(/miércoles/i);
+    expect(texto).toContain('2026');
+  });
+});
+
+describe('esDiaActual', () => {
+  it('devuelve true para hoy y false para ayer', () => {
+    expect(esDiaActual(new Date())).toBe(true);
+    expect(esDiaActual(getDiaAnterior(new Date()))).toBe(false);
+  });
+});
+
+describe('getInicioDiaMasAntiguo', () => {
+  it('devuelve el inicio del día más antiguo válido', () => {
+    const resultado = getInicioDiaMasAntiguo([
+      '2026-08-05T15:00:00.000Z',
+      undefined,
+      'fecha-invalida',
+      '2026-07-20T03:00:00.000Z',
+    ]);
+    expect(resultado?.toDateString()).toBe(getInicioDia(new Date('2026-07-20T03:00:00.000Z')).toDateString());
+    expect(resultado?.getHours()).toBe(0);
+  });
+
+  it('devuelve null si no hay fechas válidas', () => {
+    expect(getInicioDiaMasAntiguo([])).toBeNull();
+    expect(getInicioDiaMasAntiguo([null, undefined, 'no-es-fecha'])).toBeNull();
   });
 });

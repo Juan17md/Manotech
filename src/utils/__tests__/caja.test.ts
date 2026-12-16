@@ -8,6 +8,7 @@ import {
   agruparGastosPorMetodo,
   sumarMontos,
   calcularResumenCaja,
+  calcularResumenCajaDiario,
   aplicarSaldosIniciales,
   calcularDiferenciaCierre,
   redondearParaArqueo,
@@ -234,6 +235,88 @@ describe('calcularResumenCaja', () => {
     expect(res.ventas.Efectivo).toBe(50);
     expect(res.ventas.Punto).toBe(55);
     expect(res.totalVentas).toBe(105);
+  });
+});
+
+describe('calcularResumenCajaDiario', () => {
+  const DIA = new Date('2026-08-05T00:00:00');
+  const FIN_DIA = new Date('2026-08-05T23:59:59.999');
+  const OTRO_DIA = new Date('2026-08-06T00:00:00');
+
+  it('suma solo las ventas del día y deja el saldo igual a las ventas', () => {
+    const ventas = [
+      ventaLegacy('v1', new Date('2026-08-05T09:00:00'), 'Efectivo', 100),
+      ventaLegacy('v2', new Date('2026-08-05T18:30:00'), 'Binance', 50),
+      ventaLegacy('v3', OTRO_DIA, 'Efectivo', 999),
+      ventaLegacy('v4', new Date('2026-08-05T12:00:00'), 'Efectivo', 200, true),
+    ];
+
+    const res = calcularResumenCajaDiario(ventas, DIA, FIN_DIA);
+
+    expect(res.ventas.Efectivo).toBe(100);
+    expect(res.ventas.Binance).toBe(50);
+    expect(res.saldo.Efectivo).toBe(100);
+    expect(res.saldo.Binance).toBe(50);
+    expect(res.saldo.Punto).toBe(0);
+    expect(res.totalVentas).toBe(150);
+    expect(res.totalSaldo).toBe(150);
+  });
+
+  it('no descuenta retiros ni gastos y no aplica saldos iniciales', () => {
+    const res = calcularResumenCajaDiario(
+      [ventaLegacy('v1', new Date('2026-08-05T10:00:00'), 'Efectivo', 80)],
+      DIA,
+      FIN_DIA
+    );
+
+    expect(res.retiros).toEqual({});
+    expect(res.gastos).toEqual({});
+    expect(res.totalRetiros).toBe(0);
+    expect(res.totalGastos).toBe(0);
+    expect(res.totalSaldo).toBe(80);
+  });
+
+  it('devuelve saldo en cero cuando no hay ventas ese día', () => {
+    const res = calcularResumenCajaDiario(
+      [ventaLegacy('v1', OTRO_DIA, 'Efectivo', 500)],
+      DIA,
+      FIN_DIA
+    );
+
+    expect(res.totalVentas).toBe(0);
+    expect(res.totalSaldo).toBe(0);
+    expect(res.saldo.Efectivo).toBe(0);
+  });
+
+  it('reparte una venta mixta entre sus métodos', () => {
+    const ventaMixta: Venta = {
+      id: 'v-mixta',
+      fecha: new Date('2026-08-05T16:00:00').toISOString(),
+      metodoPago: 'Punto',
+      esPagoMixto: true,
+      tasaBCV: 40,
+      items: [
+        { productoId: 'p1', nombreProducto: 'Cargador', cantidadVendida: 1, precioVentaFinal: 100, gananciaNeta: 20 },
+      ],
+      totalUSD: 100,
+      totalConIncremento: 105,
+      gananciaNetaTotal: 20,
+      pagos: [
+        { metodoPago: 'Efectivo', montoUSD: 50, montoConIncremento: 50 },
+        { metodoPago: 'Punto', montoUSD: 50, porcentajeIncremento: 10, montoConIncremento: 55, montoBs: 2200 },
+      ],
+      productoId: 'p1',
+      nombreProducto: 'Cargador',
+      cantidadVendida: 1,
+      precioVentaFinal: 100,
+      gananciaNeta: 20,
+    };
+
+    const res = calcularResumenCajaDiario([ventaMixta], DIA, FIN_DIA);
+
+    expect(res.ventas.Efectivo).toBe(50);
+    expect(res.ventas.Punto).toBe(55);
+    expect(res.totalSaldo).toBe(105);
   });
 });
 

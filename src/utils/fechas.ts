@@ -1,3 +1,48 @@
+export function getInicioDia(fecha: Date): Date {
+  const d = new Date(fecha);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+export function getFinDia(fecha: Date): Date {
+  const fin = getInicioDia(fecha);
+  fin.setHours(23, 59, 59, 999);
+  return fin;
+}
+
+export function getDiaAnterior(fecha: Date): Date {
+  const d = getInicioDia(fecha);
+  d.setDate(d.getDate() - 1);
+  return d;
+}
+
+export function getDiaSiguiente(fecha: Date): Date {
+  const d = getInicioDia(fecha);
+  d.setDate(d.getDate() + 1);
+  return d;
+}
+
+export function formatearDia(fecha: Date): string {
+  return new Date(fecha).toLocaleDateString('es-VE', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+export function esDiaActual(fecha: Date): boolean {
+  return getInicioDia(new Date()).getTime() === getInicioDia(fecha).getTime();
+}
+
+export function getInicioDiaMasAntiguo(fechas: (string | undefined | null)[]): Date | null {
+  const timestamps = fechas
+    .filter((f): f is string => typeof f === 'string' && !Number.isNaN(new Date(f).getTime()))
+    .map(f => new Date(f).getTime());
+  if (timestamps.length === 0) return null;
+  return getInicioDia(new Date(Math.min(...timestamps)));
+}
+
 export function getInicioSemana(fecha: Date): Date {
   const d = new Date(fecha);
   const dia = d.getDay();
