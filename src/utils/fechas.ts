@@ -84,6 +84,23 @@ export function formatearSemana(fecha: Date): string {
   return `Semana del ${iniStr} al ${finStr}`;
 }
 
+export function formatearRangoCorto(inicio: Date, fin: Date): string {
+  const locale = 'es-VE';
+  const mismoMes = inicio.getMonth() === fin.getMonth() && inicio.getFullYear() === fin.getFullYear();
+  const mesFin = fin.toLocaleDateString(locale, { month: 'short' });
+
+  if (mismoMes) {
+    return `${inicio.getDate()}–${fin.getDate()} ${mesFin}`;
+  }
+
+  const mesInicio = inicio.toLocaleDateString(locale, { month: 'short' });
+  if (inicio.getFullYear() === fin.getFullYear()) {
+    return `${inicio.getDate()} ${mesInicio} – ${fin.getDate()} ${mesFin}`;
+  }
+
+  return `${inicio.getDate()} ${mesInicio} ${inicio.getFullYear()} – ${fin.getDate()} ${mesFin} ${fin.getFullYear()}`;
+}
+
 export function esSemanaActual(fecha: Date): boolean {
   const ahora = new Date();
   const inicioActual = getInicioSemana(ahora);

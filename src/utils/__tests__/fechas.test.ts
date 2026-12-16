@@ -13,6 +13,7 @@ import {
   formatearDia,
   esDiaActual,
   getInicioDiaMasAntiguo,
+  formatearRangoCorto,
 } from '@/utils/fechas';
 
 describe('getInicioSemana', () => {
@@ -139,5 +140,27 @@ describe('getInicioDiaMasAntiguo', () => {
   it('devuelve null si no hay fechas válidas', () => {
     expect(getInicioDiaMasAntiguo([])).toBeNull();
     expect(getInicioDiaMasAntiguo([null, undefined, 'no-es-fecha'])).toBeNull();
+  });
+});
+
+describe('formatearRangoCorto', () => {
+  it('compacta un rango dentro del mismo mes', () => {
+    const texto = formatearRangoCorto(new Date(2026, 11, 1), new Date(2026, 11, 7));
+    expect(texto).toContain('1–7');
+    expect(texto).toMatch(/dic\.?/);
+  });
+
+  it('incluye ambos meses cuando el rango cruza de mes', () => {
+    const texto = formatearRangoCorto(new Date(2026, 11, 29), new Date(2027, 0, 4));
+    expect(texto).toContain('29');
+    expect(texto).toContain('4');
+    expect(texto).toMatch(/dic\.?/);
+    expect(texto).toMatch(/ene\.?/);
+  });
+
+  it('incluye los años cuando el rango cruza de año', () => {
+    const texto = formatearRangoCorto(new Date(2026, 11, 29), new Date(2027, 0, 4));
+    expect(texto).toContain('2026');
+    expect(texto).toContain('2027');
   });
 });
