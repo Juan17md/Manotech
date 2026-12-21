@@ -173,14 +173,25 @@ export default function MovimientosPage() {
             </p>
           </div>
 
-          <button
-            onClick={() => abrirModalMovimiento(esEntrada ? 'entrada' : 'salida')}
-            className="flex items-center justify-center gap-2 bg-acento-primario text-white font-bold px-4 sm:px-6 py-3 rounded-xl shadow-lg shadow-acento-primario/20 hover:-translate-y-1 hover:shadow-acento-primario/40 hover:box-glow-primario active:scale-95 transition-all min-h-[44px] shrink-0"
-          >
-            {esEntrada ? <PackagePlus size={20} aria-hidden="true" /> : <PackageMinus size={20} aria-hidden="true" />}
-            <span className="hidden sm:inline">{esEntrada ? 'Nueva entrada' : 'Registrar salida'}</span>
-            <span className="sm:hidden">{esEntrada ? 'Entrada' : 'Salida'}</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => abrirModalMovimiento('entrada')}
+              className="flex flex-1 sm:flex-none items-center justify-center gap-2 bg-exito text-white font-bold px-4 sm:px-6 py-3 rounded-xl shadow-lg shadow-exito/20 hover:-translate-y-1 hover:shadow-exito/40 active:scale-95 transition-all min-h-[44px]"
+            >
+              <PackagePlus size={20} aria-hidden="true" />
+              <span className="hidden sm:inline">Nueva entrada</span>
+              <span className="sm:hidden">Entrada</span>
+            </button>
+
+            <button
+              onClick={() => abrirModalMovimiento('salida')}
+              className="flex flex-1 sm:flex-none items-center justify-center gap-2 bg-acento-primario text-white font-bold px-4 sm:px-6 py-3 rounded-xl shadow-lg shadow-acento-primario/20 hover:-translate-y-1 hover:shadow-acento-primario/40 hover:box-glow-primario active:scale-95 transition-all min-h-[44px]"
+            >
+              <PackageMinus size={20} aria-hidden="true" />
+              <span className="hidden sm:inline">Registrar salida</span>
+              <span className="sm:hidden">Salida</span>
+            </button>
+          </div>
         </div>
 
         {/* Tabs Entradas / Salidas */}
