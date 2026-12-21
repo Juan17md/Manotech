@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, PackageSearch, CircleDollarSign, History, Users, LogOut, Wallet, UserRound, BarChart3 } from 'lucide-react';
+import { LayoutDashboard, PackageSearch, CircleDollarSign, History, Users, LogOut, Wallet, UserRound, BarChart3, ArrowLeftRight } from 'lucide-react';
 import { getAuth, signOut } from 'firebase/auth';
 import { app } from '@/services/firebase';
 import { useTienda } from '@/context/TiendaContext';
@@ -33,6 +33,7 @@ const GRUPOS_NAVEGACION: GrupoNavegacion[] = [
     items: [
       { href: '/caja', label: 'Caja', icon: Wallet },
       { href: '/inventario', label: 'Inventario', icon: PackageSearch },
+      { href: '/movimientos', label: 'Movimientos', icon: ArrowLeftRight },
     ],
   },
   {

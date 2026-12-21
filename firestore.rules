@@ -60,6 +60,30 @@ service cloud.firestore {
         && request.resource.data.stockMinimo >= 0;
     }
 
+    // 📦 REGLAS PARA MOVIMIENTOS DE INVENTARIO (entradas por lote y salidas manuales)
+    match /movimientos_inventario/{movimientoId} {
+      allow read: if isOwner();
+
+      allow create: if isOwner()
+        && request.resource.data.keys().hasAll(['tipo', 'fecha', 'items'])
+        && request.resource.data.tipo in ['entrada', 'salida']
+        && request.resource.data.fecha is string
+        && request.resource.data.items is list
+        && request.resource.data.items.size() >= 1
+        && request.resource.data.items.size() <= 50
+        && (!request.resource.data.keys().hasAny(['motivo']) || request.resource.data.motivo is string)
+        && (!request.resource.data.keys().hasAny(['nota']) || request.resource.data.nota is string)
+        && (!request.resource.data.keys().hasAny(['anulada']) || request.resource.data.anulada == false)
+        && (!request.resource.data.keys().hasAny(['anuladaEn']) || request.resource.data.anuladaEn is string)
+        && (!request.resource.data.keys().hasAny(['registradoPor']) || request.resource.data.registradoPor is string)
+        && (!request.resource.data.keys().hasAny(['registradoPorEmail']) || request.resource.data.registradoPorEmail is string);
+
+      // Solo se permite marcar como anulado; sin edición de items ni borrado (auditoría)
+      allow update: if isOwner()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['anulada', 'anuladaEn'])
+        && request.resource.data.anulada == true;
+    }
+
     // 🛒 REGLAS PARA VENTAS
     match /ventas/{ventaId} {
       allow read: if isOwner();

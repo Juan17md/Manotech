@@ -5,7 +5,8 @@ import { useTienda } from '@/context/TiendaContext';
 import { Producto, CategoriaProducto } from '@/types';
 import ProductList from '@/components/inventario/ProductList';
 import ProductModal from '@/components/inventario/ProductModal';
-import { Plus, Search, Filter, AlertTriangle, CheckCircle2, Wallet, TrendingUp, BadgeDollarSign } from 'lucide-react';
+import ModalEntradaStock from '@/components/inventario/ModalEntradaStock';
+import { Plus, PackagePlus, Search, Filter, AlertTriangle, CheckCircle2, Wallet, TrendingUp, BadgeDollarSign } from 'lucide-react';
 import Select from '@/components/shared/Select';
 import BotonExportar from '@/components/shared/BotonExportar';
 import { exportarProductosExcel } from '@/utils/exportExcel';
@@ -20,6 +21,10 @@ export default function InventarioPage() {
   // Estado del Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [productoEnEdicion, setProductoEnEdicion] = useState<Producto | null>(null);
+
+  // Estado del modal de entrada de mercancía / salida manual
+  const [isStockModalOpen, setIsStockModalOpen] = useState(false);
+  const [productoStockInicial, setProductoStockInicial] = useState<Producto | null>(null);
 
   // Estados de Confirmación y Toast
   const [productoAEliminar, setProductoAEliminar] = useState<Producto | null>(null);
@@ -101,6 +106,11 @@ export default function InventarioPage() {
     setIsModalOpen(true);
   };
 
+  const handleOpenStock = (producto?: Producto) => {
+    setProductoStockInicial(producto ?? null);
+    setIsStockModalOpen(true);
+  };
+
   const handleDeleteRequest = (producto: Producto) => {
     setProductoAEliminar(producto);
   };
@@ -134,6 +144,16 @@ export default function InventarioPage() {
             onExportarPdf={handleExportarPdf}
             texto="Exportar"
           />
+
+          <button
+            onClick={() => handleOpenStock()}
+            className="flex items-center justify-center gap-2 glass-panel text-texto-primario font-bold px-3.5 sm:px-4 py-3 rounded-xl transition-all min-h-[44px] text-sm sm:text-base active:scale-95 hover:border-exito/40"
+            title="Agregar stock sin editar el producto"
+          >
+            <PackagePlus size={18} className="text-exito" aria-hidden="true" />
+            <span className="hidden lg:inline">Agregar Stock</span>
+            <span className="lg:hidden">Stock</span>
+          </button>
 
           <button 
             onClick={handleOpenNuevo}
@@ -253,6 +273,7 @@ export default function InventarioPage() {
         loading={loadingProductos} 
         onEdit={handleOpenEditar} 
         onDelete={handleDeleteRequest}
+        onAddStock={handleOpenStock}
       />
 
       {/* Modal de CRUD */}
@@ -261,6 +282,18 @@ export default function InventarioPage() {
         onClose={() => setIsModalOpen(false)} 
         productoEditar={productoEnEdicion}
         activeTab={activeTab}
+        onNotify={setToastMessage}
+      />
+
+      {/* Modal de entrada de mercancía por lote */}
+      <ModalEntradaStock
+        isOpen={isStockModalOpen}
+        onClose={() => {
+          setIsStockModalOpen(false);
+          setProductoStockInicial(null);
+        }}
+        tipo="entrada"
+        productoInicial={productoStockInicial}
         onNotify={setToastMessage}
       />
 

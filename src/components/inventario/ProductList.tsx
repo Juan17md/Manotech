@@ -2,13 +2,14 @@
 
 import { useState } from 'react';
 import { Producto } from '@/types';
-import { PackageOpen, Edit3, Smartphone, Headphones, Zap, Shield, Trash2, ChevronLeft, ChevronRight } from 'lucide-react';
+import { PackageOpen, PackagePlus, Edit3, Smartphone, Headphones, Zap, Shield, Trash2, ChevronLeft, ChevronRight } from 'lucide-react';
 
 interface Props {
   productos: Producto[];
   loading: boolean;
   onEdit: (producto: Producto) => void;
   onDelete: (producto: Producto) => void;
+  onAddStock?: (producto: Producto) => void;
 }
 
 const ITEMS_POR_PAGINA = 20;
@@ -39,7 +40,7 @@ const BADGES_ESTADO: Record<EstadoStock, { label: string; clase: string; texto: 
   },
 };
 
-export default function ProductList({ productos, loading, onEdit, onDelete }: Props) {
+export default function ProductList({ productos, loading, onEdit, onDelete, onAddStock }: Props) {
   const [paginaActual, setPaginaActual] = useState(1);
 
   const totalPaginas = Math.max(1, Math.ceil(productos.length / ITEMS_POR_PAGINA));
@@ -99,12 +100,24 @@ export default function ProductList({ productos, loading, onEdit, onDelete }: Pr
                 </div>
               </div>
               <div className="flex gap-1 sm:gap-2 shrink-0">
-                <button onClick={() => onEdit(p)} className="p-2 bg-superficie-hover hover:bg-acento-primario/20 rounded-lg text-acento-primario transition-colors min-h-[40px] min-w-[40px] flex items-center justify-center">
+                {onAddStock && (
+                  <button
+                    onClick={() => onAddStock(p)}
+                    className="p-2 bg-superficie-hover hover:bg-exito/20 rounded-lg text-exito transition-colors min-h-[40px] min-w-[40px] flex items-center justify-center"
+                    title="Agregar stock"
+                    aria-label={`Agregar stock de ${p.nombre}`}
+                  >
+                    <PackagePlus size={18} />
+                  </button>
+                )}
+                <button onClick={() => onEdit(p)} className="p-2 bg-superficie-hover hover:bg-acento-primario/20 rounded-lg text-acento-primario transition-colors min-h-[40px] min-w-[40px] flex items-center justify-center" title="Editar" aria-label={`Editar ${p.nombre}`}>
                   <Edit3 size={18} />
                 </button>
                 <button 
                   onClick={() => onDelete(p)}
                   className="p-2 rounded-lg transition-colors min-h-[40px] min-w-[40px] flex items-center justify-center bg-superficie-hover text-peligro hover:bg-peligro/20"
+                  title="Eliminar"
+                  aria-label={`Eliminar ${p.nombre}`}
                 >
                   <Trash2 size={18} />
                 </button>
@@ -192,10 +205,21 @@ export default function ProductList({ productos, loading, onEdit, onDelete }: Pr
                   </td>
                   <td className="p-4 text-right">
                     <div className="flex items-center justify-end gap-2">
+                      {onAddStock && (
+                        <button
+                          onClick={() => onAddStock(p)}
+                          className="p-2 inline-flex items-center justify-center rounded-lg text-texto-secundario hover:text-exito hover:bg-exito/10 transition-colors"
+                          title="Agregar stock"
+                          aria-label={`Agregar stock de ${p.nombre}`}
+                        >
+                          <PackagePlus size={18} />
+                        </button>
+                      )}
                       <button 
                         onClick={() => onEdit(p)}
                         className="p-2 inline-flex items-center justify-center rounded-lg text-texto-secundario hover:text-acento-primario hover:bg-acento-primario/10 transition-colors"
                         title="Editar"
+                        aria-label={`Editar ${p.nombre}`}
                       >
                         <Edit3 size={18} />
                       </button>
@@ -203,6 +227,7 @@ export default function ProductList({ productos, loading, onEdit, onDelete }: Pr
                         onClick={() => onDelete(p)}
                         className="p-2 inline-flex items-center justify-center rounded-lg transition-colors text-texto-secundario hover:text-peligro hover:bg-peligro/10"
                         title="Eliminar"
+                        aria-label={`Eliminar ${p.nombre}`}
                       >
                         <Trash2 size={18} />
                       </button>
