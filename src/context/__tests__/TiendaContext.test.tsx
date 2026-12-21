@@ -486,3 +486,179 @@ describe('TiendaContext - Anulación de ventas', () => {
     await expect(tienda.anularVenta('v1')).rejects.toThrow('ya ha sido anulada');
   });
 });
+
+describe('TiendaContext - Movimientos de inventario', () => {
+  beforeEach(() => {
+    mocks.runTransaction.mockReset();
+  });
+
+  const ITEM_CARGADOR = {
+    productoId: 'p1',
+    nombreProducto: 'Cargador',
+    sku: 'SKU-1',
+    cantidad: 3,
+  };
+
+  const mockTransaccionMovimiento = (
+    stockActual: number,
+    movimiento?: Record<string, unknown>
+  ) => {
+    const operaciones: string[] = [];
+    mocks.runTransaction.mockImplementation(async (_db: unknown, cb: (t: TransaccionSimulada) => Promise<void>) => {
+      const transaccion: TransaccionSimulada = {
+        get: vi.fn().mockImplementation(async (ref: RefSimulada) => {
+          operaciones.push(`get:${ref.coleccion}`);
+          if (ref.coleccion === 'movimientos_inventario') {
+            return { exists: () => Boolean(movimiento), data: () => movimiento ?? {} };
+          }
+          return { exists: () => true, data: () => ({ stockActual }) };
+        }),
+        update: vi.fn().mockImplementation((ref: RefSimulada) => {
+          operaciones.push(`update:${ref.coleccion}`);
+        }),
+        set: vi.fn().mockImplementation((ref: RefSimulada) => {
+          operaciones.push(`set:${ref.coleccion}`);
+        }),
+      };
+      await cb(transaccion);
+      return transaccion;
+    });
+    return operaciones;
+  };
+
+  it('registrarEntradaStock suma stock y crea el lote como entrada', async () => {
+    const operaciones = mockTransaccionMovimiento(5);
+    const tienda = await obtenerTienda();
+
+    await tienda.registrarEntradaStock({ items: [ITEM_CARGADOR] });
+
+    const transaccion = (await mocks.runTransaction.mock.results[0].value) as TransaccionSimulada;
+    expect(transaccion.update).toHaveBeenCalledWith(
+      expect.objectContaining({ tipo: 'doc', coleccion: 'productos', id: 'p1' }),
+      { stockActual: 8 }
+    );
+
+    const [refMovimiento, datos] = transaccion.set.mock.calls[0];
+    expect(refMovimiento).toMatchObject({ tipo: 'doc', coleccion: 'movimientos_inventario' });
+    expect(datos).toMatchObject({
+      tipo: 'entrada',
+      items: [ITEM_CARGADOR],
+      registradoPor: 'u1',
+    });
+    expect(typeof datos.fecha).toBe('string');
+
+    const ultimaLectura = operaciones.lastIndexOf('get:productos');
+    const primeraEscritura = operaciones.findIndex(op => op.startsWith('update:') || op.startsWith('set:'));
+    expect(primeraEscritura).toBeGreaterThan(ultimaLectura);
+  });
+
+  it('registrarSalidaStock descuenta stock y guarda el motivo', async () => {
+    mockTransaccionMovimiento(5);
+    const tienda = await obtenerTienda();
+
+    await tienda.registrarSalidaStock({ items: [ITEM_CARGADOR], motivo: 'Merma' });
+
+    const transaccion = (await mocks.runTransaction.mock.results[0].value) as TransaccionSimulada;
+    expect(transaccion.update).toHaveBeenCalledWith(
+      expect.objectContaining({ coleccion: 'productos', id: 'p1' }),
+      { stockActual: 2 }
+    );
+    const [, datos] = transaccion.set.mock.calls[0];
+    expect(datos).toMatchObject({ tipo: 'salida', motivo: 'Merma' });
+  });
+
+  it('registrarSalidaStock rechaza cuando el stock no alcanza', async () => {
+    mockTransaccionMovimiento(2);
+    const tienda = await obtenerTienda();
+
+    await expect(tienda.registrarSalidaStock({ items: [ITEM_CARGADOR] })).rejects.toThrow(
+      /No hay stock suficiente/
+    );
+  });
+
+  it('valida el detalle antes de abrir la transacción', async () => {
+    const tienda = await obtenerTienda();
+
+    await expect(tienda.registrarEntradaStock({ items: [] })).rejects.toThrow(
+      'Debe agregar al menos un producto'
+    );
+    await expect(
+      tienda.registrarEntradaStock({ items: [ITEM_CARGADOR, ITEM_CARGADOR] })
+    ).rejects.toThrow(/repetido/);
+    await expect(
+      tienda.registrarEntradaStock({ items: [{ ...ITEM_CARGADOR, cantidad: 1.5 }] })
+    ).rejects.toThrow(/entero mayor que cero/);
+    expect(mocks.runTransaction).not.toHaveBeenCalled();
+  });
+
+  it('anularMovimientoStock revierte una entrada y la marca anulada', async () => {
+    const movimiento = {
+      tipo: 'entrada',
+      fecha: '2026-12-15T12:00:00.000Z',
+      items: [{ productoId: 'p1', nombreProducto: 'Cargador', cantidad: 3 }],
+    };
+    const operaciones = mockTransaccionMovimiento(5, movimiento);
+    const tienda = await obtenerTienda();
+
+    await tienda.anularMovimientoStock('m1');
+
+    const transaccion = (await mocks.runTransaction.mock.results[0].value) as TransaccionSimulada;
+    expect(transaccion.update).toHaveBeenCalledWith(
+      expect.objectContaining({ coleccion: 'productos', id: 'p1' }),
+      { stockActual: 2 }
+    );
+    expect(transaccion.update).toHaveBeenCalledWith(
+      expect.objectContaining({ coleccion: 'movimientos_inventario', id: 'm1' }),
+      expect.objectContaining({ anulada: true })
+    );
+
+    const ultimaLectura = operaciones.lastIndexOf('get:productos');
+    const primeraEscritura = operaciones.findIndex(op => op.startsWith('update:'));
+    expect(primeraEscritura).toBeGreaterThan(ultimaLectura);
+  });
+
+  it('anularMovimientoStock devuelve stock al anular una salida manual', async () => {
+    const movimiento = {
+      tipo: 'salida',
+      fecha: '2026-12-16T12:00:00.000Z',
+      items: [{ productoId: 'p1', nombreProducto: 'Cargador', cantidad: 3 }],
+      motivo: 'Merma',
+    };
+    mockTransaccionMovimiento(5, movimiento);
+    const tienda = await obtenerTienda();
+
+    await tienda.anularMovimientoStock('m2');
+
+    const transaccion = (await mocks.runTransaction.mock.results[0].value) as TransaccionSimulada;
+    expect(transaccion.update).toHaveBeenCalledWith(
+      expect.objectContaining({ coleccion: 'productos', id: 'p1' }),
+      { stockActual: 8 }
+    );
+  });
+
+  it('rechaza anular una entrada si el stock actual es menor a lo ingresado', async () => {
+    const movimiento = {
+      tipo: 'entrada',
+      fecha: '2026-12-15T12:00:00.000Z',
+      items: [{ productoId: 'p1', nombreProducto: 'Cargador', cantidad: 3 }],
+    };
+    mockTransaccionMovimiento(1, movimiento);
+    const tienda = await obtenerTienda();
+
+    await expect(tienda.anularMovimientoStock('m1')).rejects.toThrow(/stock actual/);
+  });
+
+  it('rechaza anular un movimiento que ya está anulado o no existe', async () => {
+    mockTransaccionMovimiento(5, {
+      tipo: 'entrada',
+      fecha: '2026-12-15T12:00:00.000Z',
+      items: [{ productoId: 'p1', nombreProducto: 'Cargador', cantidad: 1 }],
+      anulada: true,
+    });
+    const tienda = await obtenerTienda();
+    await expect(tienda.anularMovimientoStock('m1')).rejects.toThrow('ya ha sido anulado');
+
+    mockTransaccionMovimiento(5, undefined);
+    await expect(tienda.anularMovimientoStock('m-inexistente')).rejects.toThrow('no existe');
+  });
+});

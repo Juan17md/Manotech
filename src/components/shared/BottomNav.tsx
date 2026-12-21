@@ -2,12 +2,13 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, PackageSearch, CircleDollarSign, History, Users, Wallet, UserRound, BarChart3 } from 'lucide-react';
+import { LayoutDashboard, PackageSearch, CircleDollarSign, History, Users, Wallet, UserRound, BarChart3, ArrowLeftRight } from 'lucide-react';
 import { useTienda } from '@/context/TiendaContext';
 
 const navItems = [
   { href: '/caja', label: 'Caja', icon: Wallet },
   { href: '/inventario', label: 'Stock', icon: PackageSearch },
+  { href: '/movimientos', label: 'Movim.', icon: ArrowLeftRight },
   { href: '/dashboard', label: 'Inicio', icon: LayoutDashboard },
   { href: '/finanzas', label: 'Finanzas', icon: CircleDollarSign },
   { href: '/estadisticas', label: 'Stats', icon: BarChart3 },

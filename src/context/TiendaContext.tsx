@@ -4,7 +4,7 @@ import { createContext, useContext, useState, useEffect, useCallback } from 'rea
 import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, query, orderBy, runTransaction, setDoc } from 'firebase/firestore';
 import { getAuth, onAuthStateChanged, getIdToken, User } from 'firebase/auth';
 import { db, app } from '@/services/firebase';
-import { Producto, Venta, ItemVenta, GastoOperativo, RolUsuario, Usuario, MetodoPago, RetiroCaja, CierreCaja, MontosPorMetodo, Cliente, PagoVenta, esVentaMultiProducto, esMetodoBs, calcularPrecioConIncremento } from '@/types';
+import { Producto, Venta, ItemVenta, GastoOperativo, RolUsuario, Usuario, MetodoPago, RetiroCaja, CierreCaja, MontosPorMetodo, Cliente, PagoVenta, MovimientoInventario, ItemMovimientoInventario, TipoMovimientoInventario, esVentaMultiProducto, esMetodoBs, calcularPrecioConIncremento } from '@/types';
 import { obtenerMensajeError } from '@/utils/errores';
 import { construirDatosCliente } from '@/utils/clientes';
 
@@ -23,6 +23,13 @@ export interface TiendaState {
   agregarProducto: (producto: Omit<Producto, 'id' | 'creadoEn'>) => Promise<void>;
   actualizarProducto: (id: string, datos: Partial<Producto>) => Promise<void>;
   eliminarProducto: (id: string) => Promise<void>;
+
+  // Movimientos de inventario (entradas por lote y salidas manuales)
+  movimientos: MovimientoInventario[];
+  loadingMovimientos: boolean;
+  registrarEntradaStock: (payload: NuevoMovimientoStockPayload) => Promise<void>;
+  registrarSalidaStock: (payload: NuevoMovimientoStockPayload) => Promise<void>;
+  anularMovimientoStock: (id: string) => Promise<void>;
 
   // Ventas y Finanzas
   ventas: Venta[];
@@ -64,6 +71,8 @@ const defaultState: TiendaState = {
   user: null, authLoading: true, rol: null, rolLoading: true, bloqueado: false, primerInicio: false,
   productos: [], loadingProductos: true,
   agregarProducto: async () => {}, actualizarProducto: async () => {}, eliminarProducto: async () => {},
+  movimientos: [], loadingMovimientos: true,
+  registrarEntradaStock: async () => {}, registrarSalidaStock: async () => {}, anularMovimientoStock: async () => {},
   ventas: [], gastos: [],
   registrarVenta: async () => {}, registrarGasto: async () => {}, anularVenta: async () => {},
   clientes: [],
@@ -97,9 +106,42 @@ export interface NuevaVentaPayload {
   direccionCliente?: string;
 }
 
+/** Payload para registrar una entrada por lote o una salida manual de stock. */
+export interface NuevoMovimientoStockPayload {
+  items: {
+    productoId: string;
+    nombreProducto: string;
+    sku?: string;
+    cantidad: number;
+  }[];
+  motivo?: string;
+  nota?: string;
+}
+
 const TiendaContext = createContext<TiendaState>(defaultState);
 
 export const useTienda = () => useContext(TiendaContext);
+
+/** Valida el detalle de un movimiento de inventario antes de abrir la transacción. */
+const validarItemsMovimientoStock = (items: NuevoMovimientoStockPayload['items']) => {
+  if (!items || items.length === 0) {
+    throw new Error('Debe agregar al menos un producto al movimiento.');
+  }
+
+  const ids = new Set<string>();
+  for (const item of items) {
+    if (!item.productoId) {
+      throw new Error('Todos los productos del movimiento deben estar identificados.');
+    }
+    if (!Number.isInteger(item.cantidad) || item.cantidad <= 0) {
+      throw new Error(`La cantidad de "${item.nombreProducto}" debe ser un entero mayor que cero.`);
+    }
+    if (ids.has(item.productoId)) {
+      throw new Error(`El producto "${item.nombreProducto}" está repetido en el movimiento.`);
+    }
+    ids.add(item.productoId);
+  }
+};
 
 export function TiendaProvider({ children }: { children: React.ReactNode }) {
   const [isOffline, setIsOffline] = useState<boolean>(
@@ -113,6 +155,7 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
   const [primerInicio, setPrimerInicio] = useState(false);
   
   const [productos, setProductos] = useState<Producto[]>([]);
+  const [movimientos, setMovimientos] = useState<MovimientoInventario[]>([]);
   const [ventas, setVentas] = useState<Venta[]>([]);
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [gastos, setGastos] = useState<GastoOperativo[]>([]);
@@ -120,6 +163,7 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
   const [cierres, setCierres] = useState<CierreCaja[]>([]);
   const [saldosIniciales, setSaldosIniciales] = useState<MontosPorMetodo>({});
   const [loadingProductos, setLoadingProductos] = useState(true);
+  const [loadingMovimientos, setLoadingMovimientos] = useState(true);
 
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [loadingUsuarios, setLoadingUsuarios] = useState(true);
@@ -191,6 +235,11 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
       setLoadingProductos(false);
     });
 
+    const unsubMovimientos = onSnapshot(query(collection(db, 'movimientos_inventario'), orderBy('fecha', 'desc')), (snapshot) => {
+      setMovimientos(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as MovimientoInventario[]);
+      setLoadingMovimientos(false);
+    });
+
     const unsubVentas = onSnapshot(query(collection(db, 'ventas'), orderBy('fecha', 'desc')), (snapshot) => {
       setVentas(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as Venta[]);
     });
@@ -234,7 +283,7 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
     });
 
     return () => {
-      unsubProductos(); unsubVentas(); unsubClientes(); unsubGastos(); unsubRetiros(); unsubCierres(); unsubSaldosIniciales();
+      unsubProductos(); unsubMovimientos(); unsubVentas(); unsubClientes(); unsubGastos(); unsubRetiros(); unsubCierres(); unsubSaldosIniciales();
     };
   }, [user]);
 
@@ -261,6 +310,120 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
   };
   const eliminarProducto = async (id: string) => {
     await deleteDoc(doc(db, 'productos', id));
+  };
+
+  // 3.1 Movimientos de inventario: entradas por lote y salidas manuales
+  const registrarMovimientoStock = async (
+    tipo: TipoMovimientoInventario,
+    payload: NuevoMovimientoStockPayload
+  ) => {
+    validarItemsMovimientoStock(payload.items);
+
+    const items = payload.items.map(item => ({
+      productoId: item.productoId,
+      nombreProducto: item.nombreProducto,
+      ...(item.sku && { sku: item.sku }),
+      cantidad: item.cantidad,
+    }));
+
+    await runTransaction(db, async (transaction) => {
+      // Fase 1: leer todos los productos y validar existencias.
+      const productosLeidos: {
+        ref: ReturnType<typeof doc>;
+        stockActual: number;
+        item: (typeof items)[number];
+      }[] = [];
+
+      for (const item of items) {
+        const productoRef = doc(db, 'productos', item.productoId);
+        const productoDoc = await transaction.get(productoRef);
+        if (!productoDoc.exists()) {
+          throw new Error(`El producto "${item.nombreProducto}" ya no existe.`);
+        }
+
+        const stockActual = productoDoc.data().stockActual || 0;
+        if (tipo === 'salida' && stockActual < item.cantidad) {
+          throw new Error(
+            `No hay stock suficiente de "${item.nombreProducto}". Disponible: ${stockActual}, solicitado: ${item.cantidad}.`
+          );
+        }
+
+        productosLeidos.push({ ref: productoRef, stockActual, item });
+      }
+
+      // Fase 2: aplicar el stock y registrar el lote.
+      for (const { ref, stockActual, item } of productosLeidos) {
+        transaction.update(ref, {
+          stockActual: tipo === 'entrada' ? stockActual + item.cantidad : stockActual - item.cantidad,
+        });
+      }
+
+      const movimientoRef = doc(collection(db, 'movimientos_inventario'));
+      transaction.set(movimientoRef, {
+        tipo,
+        fecha: new Date().toISOString(),
+        items,
+        ...(payload.motivo?.trim() && { motivo: payload.motivo.trim() }),
+        ...(payload.nota?.trim() && { nota: payload.nota.trim() }),
+        ...(user?.uid && { registradoPor: user.uid }),
+        ...(user?.email && { registradoPorEmail: user.email }),
+      });
+    });
+  };
+
+  const registrarEntradaStock = (payload: NuevoMovimientoStockPayload) =>
+    registrarMovimientoStock('entrada', payload);
+
+  const registrarSalidaStock = (payload: NuevoMovimientoStockPayload) =>
+    registrarMovimientoStock('salida', payload);
+
+  const anularMovimientoStock = async (id: string) => {
+    const movimientoRef = doc(db, 'movimientos_inventario', id);
+
+    await runTransaction(db, async (transaction) => {
+      // Fase 1: leer el movimiento y todos los productos antes de escribir.
+      const movimientoDoc = await transaction.get(movimientoRef);
+      if (!movimientoDoc.exists()) throw new Error('El movimiento no existe.');
+
+      const movimiento = movimientoDoc.data() as MovimientoInventario;
+      if (movimiento.anulada) throw new Error('Este movimiento ya ha sido anulado.');
+
+      const productosLeidos: {
+        ref: ReturnType<typeof doc>;
+        stockActual: number;
+        item: ItemMovimientoInventario;
+      }[] = [];
+
+      for (const item of movimiento.items ?? []) {
+        const productoRef = doc(db, 'productos', item.productoId);
+        const productoDoc = await transaction.get(productoRef);
+        if (!productoDoc.exists()) continue;
+
+        const stockActual = productoDoc.data().stockActual || 0;
+        if (movimiento.tipo === 'entrada' && stockActual < item.cantidad) {
+          throw new Error(
+            `No se puede anular la entrada: el stock actual de "${item.nombreProducto}" (${stockActual}) es menor que las ${item.cantidad} unidades ingresadas.`
+          );
+        }
+
+        productosLeidos.push({ ref: productoRef, stockActual, item });
+      }
+
+      // Fase 2: revertir el stock y marcar el movimiento como anulado.
+      for (const { ref, stockActual, item } of productosLeidos) {
+        transaction.update(ref, {
+          stockActual:
+            movimiento.tipo === 'entrada'
+              ? stockActual - item.cantidad
+              : stockActual + item.cantidad,
+        });
+      }
+
+      transaction.update(movimientoRef, {
+        anulada: true,
+        anuladaEn: new Date().toISOString(),
+      });
+    });
   };
 
   // 4. Funciones Finanzas / Ventas Atómicas (Multi-Producto)
@@ -675,6 +838,7 @@ export function TiendaProvider({ children }: { children: React.ReactNode }) {
       isOffline, user, authLoading, rol, rolLoading, bloqueado, primerInicio,
       productos, loadingProductos,
       agregarProducto, actualizarProducto, eliminarProducto,
+      movimientos, loadingMovimientos, registrarEntradaStock, registrarSalidaStock, anularMovimientoStock,
       ventas, gastos, registrarVenta, registrarGasto, anularVenta,
       clientes,
       retiros, cierres, saldosIniciales, registrarRetiro, eliminarRetiro, guardarCierre, guardarSaldosIniciales,

@@ -207,6 +207,42 @@ export interface Cliente {
   actualizadoEn: string; // ISO String de la última actualización de datos
 }
 
+// ── Movimientos de inventario (entradas y salidas) ──
+
+export type TipoMovimientoInventario = 'entrada' | 'salida';
+
+/** Origen del movimiento en el historial: entrada, salida manual o venta. */
+export type OrigenMovimientoInventario = TipoMovimientoInventario | 'venta';
+
+export interface ItemMovimientoInventario {
+  productoId: string;
+  nombreProducto: string;
+  sku?: string;
+  cantidad: number;
+}
+
+/**
+ * Registro de un lote de mercancía que entra o sale del inventario.
+ * Las ventas no se guardan aquí: se derivan de `/ventas` al mostrar el historial.
+ */
+export interface MovimientoInventario {
+  id: string;
+  tipo: TipoMovimientoInventario;
+  fecha: string;
+  items: ItemMovimientoInventario[];
+  motivo?: string;
+  nota?: string;
+  anulada?: boolean;
+  anuladaEn?: string;
+  registradoPor?: string;
+  registradoPorEmail?: string;
+}
+
+/** Movimiento normalizado para el historial (incluye las ventas como salidas). */
+export interface MovimientoHistorial extends MovimientoInventario {
+  origen: OrigenMovimientoInventario;
+}
+
 export type CategoriaGasto = 'Alquiler' | 'Sueldos' | 'Servicios' | 'Publicidad' | 'Reparaciones' | 'Envíos' | 'Suministros' | 'Otros';
 
 export interface GastoOperativo {

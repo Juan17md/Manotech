@@ -8,6 +8,7 @@ import { Sun, Moon, ShieldCheck, UserCheck, WifiOff } from 'lucide-react';
 const TITULOS_RUTAS: Record<string, { titulo: string; seccion: string }> = {
   '/dashboard': { titulo: 'Panel Principal', seccion: 'Analítica' },
   '/inventario': { titulo: 'Control de Inventario', seccion: 'Operaciones' },
+  '/movimientos': { titulo: 'Movimientos de Inventario', seccion: 'Operaciones' },
   '/caja': { titulo: 'Flujo de Caja', seccion: 'Operaciones' },
   '/finanzas': { titulo: 'Métricas Financieras', seccion: 'Analítica' },
   '/estadisticas': { titulo: 'Estadísticas de Ventas', seccion: 'Analítica' },

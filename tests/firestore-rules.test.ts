@@ -72,6 +72,14 @@ const CLIENTE_VALIDO = {
   actualizadoEn: '2026-12-01T10:00:00.000Z',
 };
 
+const MOVIMIENTO_VALIDO = {
+  tipo: 'entrada',
+  fecha: '2026-12-20T10:00:00.000Z',
+  items: [{ productoId: 'p1', nombreProducto: 'Cargador', sku: 'SKU-1', cantidad: 2 }],
+  registradoPor: 'u1',
+  registradoPorEmail: 'operador@manotech.com',
+};
+
 describe.runIf(CON_EMULADOR)('Reglas de Firestore - Módulo de Caja (emulador local)', () => {
   let entorno: RulesTestEnvironment;
   let autenticado: ReturnType<RulesTestEnvironment['authenticatedContext']>;
@@ -367,6 +375,96 @@ describe.runIf(CON_EMULADOR)('Reglas de Firestore - Módulo de Caja (emulador lo
         expect(venta.data()?.anulada).toBe(true);
         expect(producto.data()?.stockActual).toBe(7);
       });
+    });
+  });
+
+  describe('Movimientos de inventario', () => {
+    it('rechaza la escritura anónima en movimientos', async () => {
+      await expect(
+        anonimo.firestore().collection('movimientos_inventario').add(MOVIMIENTO_VALIDO)
+      ).rejects.toThrow(/permission-denied|PERMISSION_DENIED/);
+    });
+
+    it('permite crear una entrada por lote autenticada', async () => {
+      await expect(
+        autenticado.firestore().collection('movimientos_inventario').add(MOVIMIENTO_VALIDO)
+      ).resolves.toBeDefined();
+    });
+
+    it('permite crear una salida manual con motivo', async () => {
+      await expect(
+        autenticado.firestore().collection('movimientos_inventario').add({
+          ...MOVIMIENTO_VALIDO,
+          tipo: 'salida',
+          motivo: 'Merma',
+        })
+      ).resolves.toBeDefined();
+    });
+
+    it('rechaza un tipo de movimiento desconocido', async () => {
+      await expect(
+        autenticado.firestore().collection('movimientos_inventario').add({
+          ...MOVIMIENTO_VALIDO,
+          tipo: 'ajuste',
+        })
+      ).rejects.toThrow(/permission-denied|PERMISSION_DENIED/);
+    });
+
+    it('rechaza un movimiento sin productos', async () => {
+      await expect(
+        autenticado.firestore().collection('movimientos_inventario').add({
+          ...MOVIMIENTO_VALIDO,
+          items: [],
+        })
+      ).rejects.toThrow(/permission-denied|PERMISSION_DENIED/);
+    });
+
+    it('rechaza un lote con más de 50 productos', async () => {
+      await expect(
+        autenticado.firestore().collection('movimientos_inventario').add({
+          ...MOVIMIENTO_VALIDO,
+          items: Array.from({ length: 51 }, (_, indice) => ({
+            productoId: `p${indice}`,
+            nombreProducto: 'Producto',
+            cantidad: 1,
+          })),
+        })
+      ).rejects.toThrow(/permission-denied|PERMISSION_DENIED/);
+    });
+
+    it('rechaza crear un movimiento ya anulado', async () => {
+      await expect(
+        autenticado.firestore().collection('movimientos_inventario').add({
+          ...MOVIMIENTO_VALIDO,
+          anulada: true,
+        })
+      ).rejects.toThrow(/permission-denied|PERMISSION_DENIED/);
+    });
+
+    it('permite marcar un movimiento como anulado sin editar sus items', async () => {
+      const ref = autenticado.firestore().collection('movimientos_inventario').doc('mov-anular');
+      await ref.set(MOVIMIENTO_VALIDO);
+
+      await expect(
+        ref.update({ anulada: true, anuladaEn: '2026-12-20T11:00:00.000Z' })
+      ).resolves.toBeUndefined();
+
+      await expect(ref.update({ items: [] })).rejects.toThrow(/permission-denied|PERMISSION_DENIED/);
+    });
+
+    it('rechaza desmarcar un movimiento anulado', async () => {
+      const ref = autenticado.firestore().collection('movimientos_inventario').doc('mov-desanular');
+      await ref.set(MOVIMIENTO_VALIDO);
+      await ref.update({ anulada: true, anuladaEn: '2026-12-20T11:00:00.000Z' });
+
+      await expect(ref.update({ anulada: false })).rejects.toThrow(/permission-denied|PERMISSION_DENIED/);
+    });
+
+    it('rechaza el borrado de un movimiento (registro de auditoría)', async () => {
+      const ref = autenticado.firestore().collection('movimientos_inventario').doc('mov-borrar');
+      await ref.set(MOVIMIENTO_VALIDO);
+
+      await expect(ref.delete()).rejects.toThrow(/permission-denied|PERMISSION_DENIED/);
     });
   });
 });
